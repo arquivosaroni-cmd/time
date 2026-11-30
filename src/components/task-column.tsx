@@ -1,14 +1,36 @@
+"use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import TaskCard from "./task-card";
 import { ServiceTask, Status } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { History } from "lucide-react";
+import { Archive, History, Loader2 } from "lucide-react";
 import { Button } from "./ui/button";
 import Link from "next/link";
 import { Separator } from "./ui/separator";
 import { Badge } from "./ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "./ui/alert-dialog";
+import { useFirestore } from "@/firebase";
+import { useToast } from "@/hooks/use-toast";
+import {
+  collection,
+  doc,
+  DocumentReference,
+  getDocs,
+  serverTimestamp,
+  writeBatch,
+} from "firebase/firestore";
 import { useDroppable } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -46,6 +68,9 @@ const statusDisplayNames: Record<Status, string> = {
 
 export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEdit, isMobile = false, userWorkgroupIDs, isOwner }: TaskColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id });
+  const firestore = useFirestore();
+  const { toast } = useToast();
+  const [isArchivingAll, setIsArchivingAll] = useState(false);
 
   const sortedTasks = useMemo(() => {
     return [...tasks].sort((a, b) => {
@@ -75,6 +100,106 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
   const priorityTasks = sortedTasks.filter(t => t.isPriority);
   const regularTasks = sortedTasks.filter(t => !t.isPriority);
   const isFinalized = title === 'Finalizado';
+
+  const handleArchiveAll = async () => {
+    if (!firestore || sortedTasks.length === 0 || isArchivingAll) return;
+
+    setIsArchivingAll(true);
+    try {
+      const correlationIds = new Set(
+        sortedTasks.map((t) => t.correlationId || t.id)
+      );
+      const targetWorkgroupIds = Array.from(
+        new Set(
+          [...userWorkgroupIDs, ...sortedTasks.map((t) => t.workGroupId)].filter(
+            Boolean
+          )
+        )
+      );
+
+      const refsToDelete = new Map<string, DocumentReference>();
+      for (const task of sortedTasks) {
+        const directRef = doc(
+          firestore,
+          `workgroups/${task.workGroupId}/tasks`,
+          task.id
+        );
+        refsToDelete.set(directRef.path, directRef);
+      }
+
+      for (const wgId of targetWorkgroupIds) {
+        try {
+          const snap = await getDocs(
+            collection(firestore, `workgroups/${wgId}/tasks`)
+          );
+          snap.forEach((d) => {
+            const data = d.data();
+            if (
+              (data.correlationId && correlationIds.has(data.correlationId)) ||
+              correlationIds.has(d.id)
+            ) {
+              refsToDelete.set(d.ref.path, d.ref);
+            }
+          });
+        } catch (err) {
+          console.error(
+            `Erro ao buscar tarefas correlacionadas no grupo ${wgId}:`,
+            err
+          );
+        }
+      }
+
+      const operations: Array<(batch: ReturnType<typeof writeBatch>) => void> =
+        [];
+
+      for (const task of sortedTasks) {
+        const archiveId = `${task.workGroupId}_${task.id}`;
+        const archivedTaskRef = doc(firestore, "archived_tasks", archiveId);
+        const archivedPayload: Record<string, any> = {
+          ...task,
+          id: archiveId,
+          archivedAt: serverTimestamp(),
+          isPriority: false,
+        };
+        Object.keys(archivedPayload).forEach((key) => {
+          if (archivedPayload[key] === undefined) {
+            delete archivedPayload[key];
+          }
+        });
+        operations.push((batch) => batch.set(archivedTaskRef, archivedPayload));
+      }
+
+      refsToDelete.forEach((ref) => {
+        operations.push((batch) => batch.delete(ref));
+      });
+
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(firestore);
+        const chunk = operations.slice(i, i + CHUNK_SIZE);
+        chunk.forEach((op) => op(batch));
+        await batch.commit();
+      }
+
+      toast({
+        title: "Tarefas arquivadas",
+        description: `${sortedTasks.length} ${
+          sortedTasks.length === 1
+            ? "tarefa finalizada foi arquivada."
+            : "tarefas finalizadas foram arquivadas."
+        }`,
+      });
+    } catch (error) {
+      console.error("Erro ao arquivar todas as tarefas:", error);
+      toast({
+        variant: "destructive",
+        title: "Erro ao arquivar tarefas",
+        description: "Não foi possível arquivar todas as tarefas finalizadas.",
+      });
+    } finally {
+      setIsArchivingAll(false);
+    }
+  };
 
   const content = (
     <div 
@@ -164,12 +289,49 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
       </div>
       
       {isFinalized && (
-        <div className="mt-4 px-1">
-           <Button variant="outline" size="sm" className="w-full text-[11px] h-8 opacity-70 hover:opacity-100" asChild>
-              <Link href="/history">
-                  <History className="mr-1.5 h-3.5 w-3.5" />
-                  Histórico
-              </Link>
+        <div className="mt-4 px-1 space-y-2">
+          {isOwner && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={sortedTasks.length === 0 || isArchivingAll}
+                  className="w-full text-[11px] h-8 border-green-500/30 text-green-400 hover:bg-green-500/10 hover:text-green-300 hover:border-green-500/50"
+                >
+                  {isArchivingAll ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Archive className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Arquivar todos
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Arquivar todas as tarefas finalizadas?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Isso irá arquivar {sortedTasks.length}{" "}
+                    {sortedTasks.length === 1 ? "tarefa finalizada" : "tarefas finalizadas"} e removê-las de todos os grupos.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel className="rounded-full">Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={handleArchiveAll}
+                    className="bg-green-600 hover:bg-green-700 text-white rounded-full"
+                  >
+                    Confirmar
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
+          <Button variant="outline" size="sm" className="w-full text-[11px] h-8 opacity-70 hover:opacity-100" asChild>
+            <Link href="/history">
+              <History className="mr-1.5 h-3.5 w-3.5" />
+              Histórico
+            </Link>
           </Button>
         </div>
       )}
