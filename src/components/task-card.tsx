@@ -111,12 +111,20 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
 
     const total = end.getTime() - start.getTime();
     const elapsed = now.getTime() - start.getTime();
+
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfDeadline = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    const diffDays = Math.round(
+      (startOfDeadline.getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24)
+    );
+    const dueLabel = diffDays === 0 ? "HOJE" : diffDays === 1 ? "AMANHÃ" : null;
     
     if (total <= 0) {
       return {
         progress: 100,
         isExpired: true,
-        date: end
+        date: end,
+        dueLabel,
       };
     }
 
@@ -125,7 +133,8 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
     return {
       progress: progressValue,
       isExpired: elapsed >= total,
-      date: end
+      date: end,
+      dueLabel,
     };
   }, [task.createdAt, task.deadlineAt, now]);
 
@@ -247,9 +256,23 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
               
               <AccordionTrigger className="flex-1 py-4 px-3 hover:no-underline flex items-center justify-between text-left group w-full">
                 <div className="flex flex-col gap-1.5 w-full pr-8">
-                  <CardTitle className="text-sm font-semibold leading-tight break-words">
-                    {task.title}
-                  </CardTitle>
+                  <div className="flex items-start justify-between gap-2 w-full">
+                    <CardTitle className="text-sm font-semibold leading-tight break-words">
+                      {task.title}
+                    </CardTitle>
+                    {deadlineProgress?.dueLabel && task.status !== 'Finalizado' && (
+                      <span
+                        className={cn(
+                          "text-[10px] font-black uppercase tracking-wider shrink-0 leading-tight",
+                          deadlineProgress.dueLabel === "HOJE"
+                            ? "text-red-500"
+                            : "text-amber-400"
+                        )}
+                      >
+                        {deadlineProgress.dueLabel}
+                      </span>
+                    )}
+                  </div>
                   {deadlineProgress && task.status !== 'Finalizado' && (
                     <div className="w-full space-y-1 mt-1">
                       <Progress 
