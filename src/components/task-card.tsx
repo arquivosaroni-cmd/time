@@ -248,7 +248,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
               <div 
                 {...attributes} 
                 {...listeners} 
-                className="cursor-grab active:cursor-grabbing p-3 text-muted-foreground/60 hover:text-foreground transition-colors shrink-0 z-10 touch-none"
+                className="cursor-grab active:cursor-grabbing w-10 py-3 flex items-center justify-center text-muted-foreground/60 hover:text-foreground transition-colors shrink-0 z-10 touch-none"
                 style={{ touchAction: 'none' }}
               >
                 <GripVertical className="h-4 w-4" />
@@ -286,10 +286,10 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
                           "bg-red-500 opacity-100" 
                         )}
                       />
-                      <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-tighter opacity-60">
-                        <span>PRAZO: {format(deadlineProgress.date, "dd/MM/yyyy", { locale: ptBR })}</span>
-                        <span className={cn(deadlineProgress.isExpired && "text-red-500")}>
-                          {deadlineProgress.isExpired ? "Expirado" : `${Math.round(100 - deadlineProgress.progress)}% restante`}
+                      <div className="flex justify-between items-center text-[11px] font-bold uppercase tracking-tight text-white">
+                        <span>{format(deadlineProgress.date, "dd/MM/yyyy", { locale: ptBR })}</span>
+                        <span className={cn(deadlineProgress.isExpired ? "text-red-500" : "text-white")}>
+                          {deadlineProgress.isExpired ? "Expirado" : `${Math.round(100 - deadlineProgress.progress)}%`}
                         </span>
                       </div>
                     </div>
@@ -298,7 +298,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
               </AccordionTrigger>
             </div>
 
-            <AccordionContent className="px-3 pb-3">
+            <AccordionContent className="pl-[52px] pr-3 pb-3">
                 <div className="flex flex-col gap-2 mb-3">
                   <div className="flex items-center justify-end gap-2 shrink-0 -mt-1">
                     <Switch 
