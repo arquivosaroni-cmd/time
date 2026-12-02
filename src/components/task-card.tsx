@@ -299,12 +299,8 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
             </div>
 
             <AccordionContent className="px-3 pb-3">
-                <div className="flex justify-between items-start gap-2">
-                  <div className="text-xs text-muted-foreground mb-3 font-normal break-words flex-1">
-                    {task.description || "Sem descrição."}
-                  </div>
-                  
-                  <div className="flex items-center gap-2 shrink-0 -mt-1">
+                <div className="flex flex-col gap-2 mb-3">
+                  <div className="flex items-center justify-end gap-2 shrink-0 -mt-1">
                     <Switch 
                       checked={task.showStatusColor || false} 
                       onCheckedChange={handleToggleStatusColor}
@@ -313,7 +309,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full">
-                          < MoreHorizontal className="h-3.5 w-3.5" />
+                          <MoreHorizontal className="h-3.5 w-3.5" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
@@ -347,6 +343,10 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
                         </AlertDialog>
                       </DropdownMenuContent>
                     </DropdownMenu>
+                  </div>
+
+                  <div className="text-xs text-white font-normal whitespace-pre-wrap break-words w-full leading-relaxed">
+                    {task.description || "Sem descrição."}
                   </div>
                 </div>
               

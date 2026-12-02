@@ -107,7 +107,7 @@ export default function HistoryPage() {
                               </div>
                             </AccordionTrigger>
                             <AccordionContent>
-                              {task.description && <p className="text-sm text-muted-foreground pb-4">{task.description}</p>}
+                              {task.description && <p className="text-sm text-white whitespace-pre-wrap break-words pb-4">{task.description}</p>}
                                <div className="border rounded-md bg-muted/25 p-3">
                                 <StatusHistory statusHistory={task.statusHistory} assignedUserId={task.assignedUserId} />
                               </div>
