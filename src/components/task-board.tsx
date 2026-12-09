@@ -485,7 +485,7 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Juntar pedidos?</AlertDialogTitle>
             <AlertDialogDescription>
-              Os pedidos de "{joinPending?.origem.title}" serão juntados na outra tarefa de mesmo título (prazo mais cedo; urgente se qualquer uma for). A tarefa arrastada será arquivada.
+              Os pedidos de &quot;{joinPending?.origem.title}&quot; serão juntados na outra tarefa de mesmo título (prazo mais cedo; urgente se qualquer uma for). A tarefa arrastada será arquivada.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
