@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "./ui/button";
 import { Switch } from "@/components/ui/switch";
-import { MoreHorizontal, Trash2, Edit, ArrowRight, Clock, Archive, GripVertical } from "lucide-react";
+import { MoreHorizontal, Trash2, Edit, ArrowRight, ArrowLeft, Clock, Archive, GripVertical } from "lucide-react";
 import { useFirestore, useUser, useDoc, useMemoFirebase } from "@/firebase";
 import { doc, collection, query, where, getDocs, writeBatch, serverTimestamp, updateDoc } from "firebase/firestore";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./ui/alert-dialog";
@@ -327,6 +327,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
   };
 
   const nextStatus = task.status === 'Pendente' ? 'Em Produção' : task.status === 'Em Produção' ? 'Finalizado' : null;
+  const prevStatus = task.status === 'Finalizado' ? 'Em Produção' : task.status === 'Em Produção' ? 'Pendente' : null;
   const buttonText = task.status === 'Pendente' ? 'Iniciar' : 'Finalizar';
 
   const borderClass = gravacaoCard
@@ -414,6 +415,35 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
                   )}
                 </div>
               </AccordionTrigger>
+
+              {!isDraggingOverlay && (prevStatus || nextStatus) && (
+                <div className="flex items-center gap-1.5 pr-2 shrink-0 z-10">
+                  {prevStatus && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      aria-label={`Voltar para ${prevStatus}`}
+                      title={`Voltar para ${prevStatus}`}
+                      onClick={() => onStatusChange(task.id, prevStatus)}
+                      className="h-9 w-9 rounded-full bg-red-600 hover:bg-red-700 text-white"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                    </Button>
+                  )}
+                  {nextStatus && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      aria-label={`Avançar para ${nextStatus}`}
+                      title={`Avançar para ${nextStatus}`}
+                      onClick={() => onStatusChange(task.id, nextStatus)}
+                      className="h-9 w-9 rounded-full bg-green-600 hover:bg-green-700 text-white"
+                    >
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
 
             <AccordionContent className="pl-[52px] pr-3 pb-3">
@@ -435,12 +465,6 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
                           <Edit className="mr-2 h-4 w-4" />
                           <span>Editar</span>
                         </DropdownMenuItem>
-                        {task.status !== 'Pendente' && (
-                          <DropdownMenuItem onClick={() => onStatusChange(task.id, 'Pendente')}>
-                            <Clock className="mr-2 h-4 w-4" />
-                            <span>Mover para Pendente</span>
-                          </DropdownMenuItem>
-                        )}
                         <DropdownMenuSeparator />
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
