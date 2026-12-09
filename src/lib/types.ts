@@ -34,6 +34,8 @@ export type ServiceTask = {
   priorityAt?: Timestamp | Date;
   deadlineAt?: Timestamp | Date;
   position?: any;
+  /** Índice escolhido ao arrastar dentro da coluna (bloco); some ao mudar de status. */
+  ordemManual?: number;
   deadlineNotificationSent?: boolean;
   showStatusColor?: boolean;
   pedidos?: { id: string; texto: string; criadoEm: any; gravacao: boolean }[];

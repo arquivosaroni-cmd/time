@@ -6,7 +6,7 @@ import { statuses } from "@/lib/data";
 import type { ServiceTask, Status, WorkGroup, WorkGroupMembership } from "@/lib/types";
 import TaskEditDialog from "./task-edit-dialog";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
-import { collection, query, doc, updateDoc, arrayUnion, where } from "firebase/firestore";
+import { collection, query, doc, updateDoc, arrayUnion, where, deleteField, writeBatch } from "firebase/firestore";
 import { Skeleton } from "./ui/skeleton";
 import { cn, ensureDate } from "@/lib/utils";
 import TaskCreateDialog from "./task-create-dialog";
@@ -26,7 +26,8 @@ import {
   defaultDropAnimationSideEffects,
   MeasuringStrategy,
 } from '@dnd-kit/core';
-import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { ordenarBloco } from "@/lib/ordem";
 import TaskCard from "./task-card";
 import { Loader2, Search, X } from "lucide-react";
 import { format } from "date-fns";
@@ -182,6 +183,8 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
         status: newStatus,
         assignedUserId: user.uid,
         isPriority: isPriorityUpdate,
+        // Mudou de status: perde a posição manual e volta à ordem automática.
+        ordemManual: deleteField(),
         statusHistory: arrayUnion({
           status: newStatus,
           timestamp: new Date(),
@@ -269,64 +272,39 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
          setJoinPending({ origem: activeTask, destino: overTask });
          return;
        }
-       if (activeTask.isPriority !== overTask.isPriority) return;
+       if (!!activeTask.isPriority !== !!overTask.isPriority) return;
 
        if (activeTask.status !== overTask.status) {
          handleStatusChange(activeIdVal, overTask.status);
          return;
        }
 
-       const columnTasks = tasks
-        .filter(t => t.status === activeTask.status && t.isPriority === activeTask.isPriority)
-        .sort((a, b) => {
-          const getTimeInternal = (t: any) => {
-            const d = ensureDate(t);
-            return d.getTime();
-          };
-          
-          if (a.isPriority) {
-            return getTimeInternal(a.priorityAt || a.createdAt) - getTimeInternal(b.priorityAt || b.createdAt);
-          }
-          return getTimeInternal(a.position || a.createdAt) - getTimeInternal(b.position || b.createdAt);
-        });
+       // Reordenação manual dentro da coluna (mesmo bloco de prioridade): a task arrastada
+       // ganha `ordemManual` = índice onde foi solta; as outras manuais do bloco regravam o
+       // índice atual, para a exibição (src/lib/ordem.ts) reproduzir exatamente esta ordem.
+       // `position`/`priorityAt` não são alterados.
+       const bloco = ordenarBloco(
+         tasks.filter(t => t.status === activeTask.status && !!t.isPriority === !!activeTask.isPriority)
+       );
+       const activeIndex = bloco.findIndex(t => t.id === activeIdVal);
+       const overIndex = bloco.findIndex(t => t.id === overIdVal);
+       if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) return;
 
-       const activeIndex = columnTasks.findIndex(t => t.id === activeIdVal);
-       const overIndex = columnTasks.findIndex(t => t.id === overIdVal);
-
-       if (activeIndex !== overIndex) {
-          const targetRef = doc(firestore, `workgroups/${workGroupId}/tasks`, activeIdVal);
-          const sortField = activeTask.isPriority ? 'priorityAt' : 'position';
-          
-          const getTimeVal = (t: any) => {
-            const d = ensureDate(t);
-            return d.getTime();
-          };
-
-          let newTimeValue: Date;
-          if (overIndex === 0) {
-            const firstTime = getTimeVal(overTask.isPriority ? (overTask.priorityAt || overTask.createdAt) : (overTask.position || overTask.createdAt));
-            newTimeValue = new Date(firstTime - 1000);
-          } else if (overIndex === columnTasks.length - 1) {
-            const lastTime = getTimeVal(overTask.isPriority ? (overTask.priorityAt || overTask.createdAt) : (overTask.position || overTask.createdAt));
-            newTimeValue = new Date(lastTime + 1000);
-          } else {
-            const pIdx = overIndex < activeIndex ? overIndex - 1 : overIndex;
-            const nIdx = overIndex < activeIndex ? overIndex : overIndex + 1;
-            
-            const pT = columnTasks[pIdx];
-            const nT = columnTasks[nIdx];
-
-            const t1v = getTimeVal(pT.isPriority ? (pT.priorityAt || pT.createdAt) : (pT.position || pT.createdAt));
-            const t2v = getTimeVal(nT.isPriority ? (nT.priorityAt || nT.createdAt) : (nT.position || nT.createdAt));
-
-            newTimeValue = new Date((t1v + t2v) / 2);
-          }
-
-          try {
-            await updateDoc(targetRef, { [sortField]: newTimeValue });
-          } catch (error) {
-            console.error("Erro ao reordenar tarefa:", error);
-          }
+       const novaOrdem = arrayMove(bloco, activeIndex, overIndex);
+       const batch = writeBatch(firestore);
+       let mudou = false;
+       novaOrdem.forEach((t, idx) => {
+         const manual = t.id === activeIdVal || typeof t.ordemManual === "number";
+         if (manual && t.ordemManual !== idx) {
+           batch.update(doc(firestore, `workgroups/${workGroupId}/tasks`, t.id), { ordemManual: idx });
+           mudou = true;
+         }
+       });
+       if (!mudou) return;
+       try {
+         await batch.commit();
+       } catch (error) {
+         console.error("Erro ao reordenar tarefa:", error);
        }
     }
   };
