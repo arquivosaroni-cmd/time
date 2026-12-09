@@ -10,7 +10,9 @@ import CreateTaskForm from './create-task-form';
 import type { ServiceTask, WorkGroup } from '@/lib/types';
 import { User } from 'firebase/auth';
 import { useFirestore } from '@/firebase';
-import { collection, doc, writeBatch } from 'firebase/firestore';
+import { collection, doc, writeBatch, getDocs, query, where } from 'firebase/firestore';
+import { acharMesmoTitulo } from '@/lib/pedidos-ops';
+import { camposDerivados, novoIdPedido, pedidosDaTask } from '@/lib/pedidos';
 import { resetBodyPointerEvents, ensureDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from "@/lib/utils";
@@ -43,8 +45,35 @@ export default function TaskCreateDialog({ workgroups, initialWorkGroupId, user 
       const correlationId = doc(collection(firestore, 'dummy-ids')).id;
       const uniqueGroupIds = Array.from(new Set(workgroupIds));
 
+      // Título já existe em Pendente no grupo: entra como pedido novo nela (por grupo).
+      const juntados: string[] = [];
+      const existentes = new Map<string, ServiceTask>();
+      for (const wgId of uniqueGroupIds) {
+        const snap = await getDocs(query(collection(firestore, `workgroups/${wgId}/tasks`), where("status", "==", "Pendente")));
+        const achada = acharMesmoTitulo(
+          snap.docs.map((d) => ({ ...(d.data() as ServiceTask), id: d.id, workGroupId: wgId })),
+          taskData.title,
+          "Pendente"
+        );
+        if (achada) existentes.set(wgId, achada);
+      }
+
       uniqueGroupIds.forEach((wgId) => {
         const taskCollectionRef = collection(firestore, `workgroups/${wgId}/tasks`);
+        const existente = existentes.get(wgId);
+        if (existente) {
+          const novoPedido = { id: novoIdPedido(), texto: taskData.description || "", criadoEm: clientTimestamp, gravacao: false };
+          const campos: Record<string, any> = camposDerivados([...pedidosDaTask(existente), novoPedido]);
+          const prazos = [existente.deadlineAt, finalDeadline].filter(Boolean).map((d) => ensureDate(d));
+          campos.deadlineAt = new Date(Math.min(...prazos.map((d) => d.getTime())));
+          if (taskData.isPriority && !existente.isPriority) {
+            campos.isPriority = true;
+            campos.priorityAt = clientTimestamp;
+          }
+          batch.update(doc(taskCollectionRef, existente.id), campos);
+          juntados.push(wgId);
+          return;
+        }
         const newTaskRef = doc(taskCollectionRef);
 
         const newTaskPayload: any = {
@@ -80,7 +109,11 @@ export default function TaskCreateDialog({ workgroups, initialWorkGroupId, user 
       });
 
       await batch.commit();
-      toast({ title: "Tarefa Criada Universalmente!" });
+      toast(
+        juntados.length > 0
+          ? { title: "Pedido adicionado", description: "Já havia tarefa Pendente com esse título: entrou como pedido novo nela." }
+          : { title: "Tarefa Criada Universalmente!" }
+      );
       setIsOpen(false);
     } catch (error) {
       console.error("Erro ao adicionar:", error);

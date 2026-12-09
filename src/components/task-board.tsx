@@ -31,6 +31,19 @@ import TaskCard from "./task-card";
 import { Loader2, Search, X } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { useToast } from "@/hooks/use-toast";
+import { chaveTitulo } from "@/lib/pedidos";
+import { acharMesmoTitulo, juntarTasks, separarPedido } from "@/lib/pedidos-ops";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "./ui/alert-dialog";
 
 type TaskBoardProps = {
   workGroupId: string;
@@ -58,6 +71,8 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [isLargeScreen, setIsLargeScreen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [joinPending, setJoinPending] = useState<{ origem: ServiceTask; destino: ServiceTask } | null>(null);
+  const { toast } = useToast();
 
   useEffect(() => {
     setIsMounted(true);
@@ -148,6 +163,20 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
     const taskRef = doc(firestore, `workgroups/${workGroupId}/tasks`, taskId);
     const isPriorityUpdate = newStatus === 'Finalizado' ? false : (currentTask.isPriority ?? false);
 
+    // Já existe task de mesmo título na coluna de destino: junta automaticamente.
+    const destino = acharMesmoTitulo(tasks || [], currentTask.title, newStatus, taskId);
+    if (destino && currentTask.status !== newStatus) {
+      try {
+        await juntarTasks(firestore, currentTask, destino);
+        toast({ title: "Pedidos juntados", description: `"${currentTask.title}" foi juntado à tarefa que já estava em ${statusDisplayNames[newStatus]}.` });
+        setActiveTab(newStatus);
+      } catch (error) {
+        console.error("Erro ao juntar tarefas:", error);
+        toast({ variant: "destructive", title: "Erro ao juntar tarefas" });
+      }
+      return;
+    }
+
     try {
       await updateDoc(taskRef, {
         status: newStatus,
@@ -169,6 +198,35 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
     setActiveId(event.active.id);
   };
 
+  const handleSepararPedido = async (task: ServiceTask, pedidoId: string, status: Status) => {
+    if (!firestore || !user || !tasks) return;
+    if (task.status === status) return;
+    try {
+      const r = await separarPedido(firestore, tasks, task, pedidoId, status, user.uid);
+      toast({
+        title: r === "junto" ? "Pedido separado e juntado" : "Pedido separado",
+        description: r === "junto" ? `Entrou na tarefa de mesmo título em ${statusDisplayNames[status]}.` : `Nova tarefa em ${statusDisplayNames[status]}.`,
+      });
+      setActiveTab(status);
+    } catch (error) {
+      console.error("Erro ao separar pedido:", error);
+      toast({ variant: "destructive", title: "Erro ao separar pedido" });
+    }
+  };
+
+  const confirmarJuncao = async () => {
+    if (!joinPending || !firestore) return;
+    const { origem, destino } = joinPending;
+    setJoinPending(null);
+    try {
+      await juntarTasks(firestore, origem, destino);
+      toast({ title: "Pedidos juntados" });
+    } catch (error) {
+      console.error("Erro ao juntar tarefas:", error);
+      toast({ variant: "destructive", title: "Erro ao juntar tarefas" });
+    }
+  };
+
   const handleDragEnd = async (event: DragEndEvent) => {
     setActiveId(null);
     const { active, over } = event;
@@ -176,7 +234,19 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
 
     const activeIdVal = active.id as string;
     const overIdVal = over.id as string;
-    
+
+    // Pedido (sub-card) arrastado para fora do card: separa com o status da coluna onde soltou.
+    const dadosAtivo = active.data.current as any;
+    if (dadosAtivo?.tipo === "pedido") {
+      const origem = tasks.find(t => t.id === dadosAtivo.taskId);
+      if (!origem) return;
+      const alvo = statuses.includes(overIdVal as Status)
+        ? (overIdVal as Status)
+        : tasks.find(t => t.id === overIdVal)?.status;
+      if (alvo) handleSepararPedido(origem, dadosAtivo.pedidoId, alvo);
+      return;
+    }
+
     const activeTask = tasks.find(t => t.id === activeIdVal);
     if (!activeTask) return;
 
@@ -194,6 +264,11 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
     }
 
     if (overTask && activeTask.id !== overTask.id) {
+       // Mesmo título e mesma coluna: pede confirmação para juntar. Títulos diferentes não juntam.
+       if (activeTask.status === overTask.status && chaveTitulo(activeTask.title) === chaveTitulo(overTask.title)) {
+         setJoinPending({ origem: activeTask, destino: overTask });
+         return;
+       }
        if (activeTask.isPriority !== overTask.isPriority) return;
 
        if (activeTask.status !== overTask.status) {
@@ -352,6 +427,7 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
                         tasks={filterTasksByStatus(s)}
                         onStatusChange={handleStatusChange}
                         onStartEdit={handleStartEdit}
+                        onSepararPedido={handleSepararPedido}
                         isMobile
                         userWorkgroupIDs={workgroupIDs}
                         isOwner={isOwner}
@@ -371,6 +447,7 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
                   tasks={filterTasksByStatus(s)}
                   onStatusChange={handleStatusChange}
                   onStartEdit={handleStartEdit}
+                  onSepararPedido={handleSepararPedido}
                   userWorkgroupIDs={workgroupIDs}
                   isOwner={isOwner}
                 />
@@ -384,7 +461,9 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
                 }),
               }}
             >
-              {activeId && activeTaskSnapshot ? (
+              {activeId && activeId.startsWith("pedido:") ? (
+                <div className="rounded-md border bg-card px-3 py-2 text-xs font-bold shadow-2xl opacity-90">Separar pedido…</div>
+              ) : activeId && activeTaskSnapshot ? (
                 <div className="w-[calc(100vw-32px)] lg:w-[350px] pointer-events-none">
                   <TaskCard
                     task={activeTaskSnapshot}
@@ -401,6 +480,21 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
         )}
       </div>
       
+      <AlertDialog open={!!joinPending} onOpenChange={(o) => !o && setJoinPending(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Juntar pedidos?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Os pedidos de "{joinPending?.origem.title}" serão juntados na outra tarefa de mesmo título (prazo mais cedo; urgente se qualquer uma for). A tarefa arrastada será arquivada.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full">Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmarJuncao} className="rounded-full">Juntar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
        {taskToEdit && userWorkgroups && (
         <TaskEditDialog
           task={taskToEdit}

@@ -36,6 +36,8 @@ export type ServiceTask = {
   position?: any;
   deadlineNotificationSent?: boolean;
   showStatusColor?: boolean;
+  pedidos?: { id: string; texto: string; criadoEm: any; gravacao: boolean }[];
+  pedidoIds?: string[];
 };
 
 export type WorkGroup = {

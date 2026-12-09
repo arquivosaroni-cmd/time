@@ -43,6 +43,7 @@ type TaskColumnProps = {
   tasks: ServiceTask[];
   onStatusChange: (taskId: string, status: Status) => void;
   onStartEdit: (task: ServiceTask) => void;
+  onSepararPedido?: (task: ServiceTask, pedidoId: string, status: Status) => void;
   isMobile?: boolean;
   userWorkgroupIDs: string[];
   isOwner: boolean;
@@ -66,7 +67,7 @@ const statusDisplayNames: Record<Status, string> = {
   Finalizado: "Finalizado",
 };
 
-export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEdit, isMobile = false, userWorkgroupIDs, isOwner }: TaskColumnProps) {
+export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEdit, onSepararPedido, isMobile = false, userWorkgroupIDs, isOwner }: TaskColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id });
   const firestore = useFirestore();
   const { toast } = useToast();
@@ -223,7 +224,8 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
                     task={task} 
                     onStatusChange={onStatusChange} 
                     onStartEdit={onStartEdit}
-                    userWorkgroupIDs={userWorkgroupIDs} 
+                    onSepararPedido={onSepararPedido}
+                    userWorkgroupIDs={userWorkgroupIDs}
                     isOwner={isOwner}
                   />
                 ))}
@@ -241,7 +243,8 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
                         task={task} 
                         onStatusChange={onStatusChange} 
                         onStartEdit={onStartEdit}
-                        userWorkgroupIDs={userWorkgroupIDs} 
+                        onSepararPedido={onSepararPedido}
+                    userWorkgroupIDs={userWorkgroupIDs}
                         isOwner={isOwner}
                       />
                     ))}
@@ -270,7 +273,8 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
                             task={task} 
                             onStatusChange={onStatusChange} 
                             onStartEdit={onStartEdit}
-                            userWorkgroupIDs={userWorkgroupIDs} 
+                            onSepararPedido={onSepararPedido}
+                    userWorkgroupIDs={userWorkgroupIDs}
                             isOwner={isOwner}
                           />
                         ))}

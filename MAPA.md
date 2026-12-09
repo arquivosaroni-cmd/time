@@ -32,6 +32,12 @@ PEDIDO 2
 - Marca = linha que, sem espaços nas pontas, é exatamente `PEDIDO <número>`. Com um pedido só, a descrição volta ao formato simples (sem `PEDIDO 1`).
 - O backend relê a descrição atual e regrava só o bloco do pedido; se os blocos não batem com sua tabela, não grava. **Não alterar o texto salvo**: a exibição (`src/lib/pedidos.ts`, `pedidos-description.tsx`) só formata na tela. Editar à mão na textarea é permitido, mas quebrar as marcas pode fazer o backend parar de atualizar a task.
 
+## Pedidos estruturados (contrato `/root/co/contratos/time-pedidos-estruturados.md`)
+- Campos `pedidos[]` (`id`, `texto`, `criadoEm`, `gravacao`) e `pedidoIds[]` na task; `description` e `showStatusColor` são derivados (`camposDerivados` em `src/lib/pedidos.ts`, que também tem `chaveTitulo` = normalização do backend).
+- `src/lib/pedidos-ops.ts`: `juntarTasks`, `separarPedido`, `acharMesmoTitulo` (só no workgroup atual; origem arquivada em `archived_tasks`).
+- Card com `pedidos` ≥2 mostra sub-cards (`PedidoSubCard` em `task-card.tsx`) arrastáveis (id `pedido:<task>:<pedido>`) + menu "Separar pedido →". Juntar: arrastar sobre card de mesmo título/coluna (confirma, `task-board`), mudar de coluna (automático) e Nova tarefa em Pendente com título existente (`task-create-dialog`).
+- Task sem `pedidos` = 1 pedido implícito; só ganha `pedidos` ao juntar/separar.
+
 ## Publicação
 - Push na `main` → Firebase App Hosting publica o app (`apphosting.yaml`). Tratar todo push na `main` como produção.
 - Cloud Functions e `firestore.rules` NÃO sobem com o push: o usuário roda `firebase deploy`.

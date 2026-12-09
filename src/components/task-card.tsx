@@ -26,6 +26,10 @@ import { Skeleton } from "./ui/skeleton";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "./ui/accordion";
 import { useToast } from "@/hooks/use-toast";
 import { useSortable } from "@dnd-kit/sortable";
+import { useDraggable } from "@dnd-kit/core";
+import { statuses } from "@/lib/data";
+import { Split } from "lucide-react";
+import { type Pedido, temPedidos, gravacaoDoCard } from "@/lib/pedidos";
 import { CSS } from "@dnd-kit/utilities";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +54,7 @@ type TaskCardProps = {
   task: ServiceTask;
   onStatusChange: (taskId: string, newStatus: Status) => void;
   onStartEdit: (task: ServiceTask) => void;
+  onSepararPedido?: (task: ServiceTask, pedidoId: string, status: Status) => void;
   userWorkgroupIDs: string[];
   isOwner: boolean;
   isDraggingOverlay?: boolean;
@@ -79,7 +84,82 @@ const UserDisplay = ({ userId }: { userId: string }) => {
   );
 };
 
-export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgroupIDs, isOwner, isDraggingOverlay }: TaskCardProps) {
+const colunasNomes: Record<Status, string> = { Pendente: "Pendente", "Em Produção": "Produção", Finalizado: "Finalizado" };
+
+function PedidoSubCard({
+  task,
+  pedido,
+  numero,
+  onToggle,
+  onSeparar,
+  disabled,
+}: {
+  task: ServiceTask;
+  pedido: Pedido;
+  numero: number;
+  onToggle: (checked: boolean) => void;
+  onSeparar?: (status: Status) => void;
+  disabled?: boolean;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `pedido:${task.id}:${pedido.id}`,
+    disabled,
+    data: { tipo: "pedido", taskId: task.id, pedidoId: pedido.id },
+  });
+  const destinos = statuses.filter((s) => s !== task.status);
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "rounded-md border bg-muted/20 p-2 flex gap-2",
+        pedido.gravacao ? "border-l-4 border-l-green-500" : "border-l-4 border-l-muted-foreground/30",
+        isDragging && "opacity-30"
+      )}
+    >
+      <div
+        {...attributes}
+        {...listeners}
+        className="cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-foreground touch-none shrink-0 pt-0.5"
+        style={{ touchAction: "none" }}
+        aria-label="Arrastar pedido para outra coluna"
+      >
+        <GripVertical className="h-4 w-4" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <span className="text-[11px] font-black uppercase tracking-wider text-primary">PEDIDO {numero}</span>
+          <div className="flex items-center gap-1">
+            <Switch
+              checked={pedido.gravacao}
+              onCheckedChange={onToggle}
+              className="scale-75 data-[state=checked]:bg-green-500"
+            />
+            {onSeparar && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full">
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {destinos.map((s) => (
+                    <DropdownMenuItem key={s} onSelect={() => onSeparar(s)}>
+                      <Split className="mr-2 h-4 w-4" />
+                      <span>Separar pedido → {colunasNomes[s]}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
+        </div>
+        <div className="whitespace-pre-wrap break-words">{pedido.texto}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararPedido, userWorkgroupIDs, isOwner, isDraggingOverlay }: TaskCardProps) {
   const firestore = useFirestore();
   const { toast } = useToast();
   const [now, setNow] = useState(new Date());
@@ -141,7 +221,27 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
     };
   }, [task.createdAt, task.deadlineAt, now]);
 
-  const pedidosCount = useMemo(() => separarPedidos(task.description)?.blocos.length ?? 0, [task.description]);
+  const pedidosEstruturados = temPedidos(task) ? (task.pedidos as Pedido[]) : null;
+  const pedidosCount = useMemo(
+    () => pedidosEstruturados?.length ?? separarPedidos(task.description)?.blocos.length ?? 0,
+    [pedidosEstruturados, task.description]
+  );
+  const mostrarSubCards = (pedidosEstruturados?.length ?? 0) > 1;
+  const gravacaoCard = gravacaoDoCard(task);
+
+  const handleTogglePedido = async (pedidoId: string, checked: boolean) => {
+    if (!firestore || !pedidosEstruturados) return;
+    const novos = pedidosEstruturados.map((p) => (p.id === pedidoId ? { ...p, gravacao: checked } : p));
+    try {
+      await updateDoc(doc(firestore, `workgroups/${task.workGroupId}/tasks`, task.id), {
+        pedidos: novos,
+        showStatusColor: novos.every((p) => p.gravacao),
+      });
+    } catch (error) {
+      console.error("Erro ao alternar gravação do pedido:", error);
+      toast({ variant: "destructive", title: "Erro ao atualizar pedido" });
+    }
+  };
 
   const style = {
     transform: transform ? CSS.Translate.toString(transform) : undefined,
@@ -211,7 +311,15 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
     if (!firestore) return;
     const taskRef = doc(firestore, `workgroups/${task.workGroupId}/tasks`, task.id);
     try {
-      await updateDoc(taskRef, { showStatusColor: checked });
+      if (temPedidos(task)) {
+        // card agrupado: liga/desliga a gravação de todos os pedidos
+        await updateDoc(taskRef, {
+          pedidos: (task.pedidos as Pedido[]).map((p) => ({ ...p, gravacao: checked })),
+          showStatusColor: checked,
+        });
+      } else {
+        await updateDoc(taskRef, { showStatusColor: checked });
+      }
     } catch (error) {
       console.error("Erro ao alternar cor de status:", error);
       toast({ variant: "destructive", title: "Erro ao atualizar tarefa" });
@@ -221,7 +329,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
   const nextStatus = task.status === 'Pendente' ? 'Em Produção' : task.status === 'Em Produção' ? 'Finalizado' : null;
   const buttonText = task.status === 'Pendente' ? 'Iniciar' : 'Finalizar';
 
-  const borderClass = task.showStatusColor 
+  const borderClass = gravacaoCard
     ? (task.isPriority ? priorityBorderColors[task.status] : statusBorderColors[task.status])
     : "border-l-4 border-l-muted-foreground/30";
 
@@ -312,7 +420,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
                 <div className="flex flex-col gap-2 mb-3">
                   <div className="flex items-center justify-end gap-2 shrink-0 -mt-1">
                     <Switch 
-                      checked={task.showStatusColor || false} 
+                      checked={gravacaoCard}
                       onCheckedChange={handleToggleStatusColor}
                       className="scale-75 data-[state=checked]:bg-green-500"
                     />
@@ -356,7 +464,23 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
                   </div>
 
                   <div className="text-xs text-white font-normal break-words w-full leading-relaxed">
-                    <PedidosDescription description={task.description} />
+                    {mostrarSubCards ? (
+                      <div className="flex flex-col gap-2">
+                        {(pedidosEstruturados as Pedido[]).map((p, i) => (
+                          <PedidoSubCard
+                            key={p.id}
+                            task={task}
+                            pedido={p}
+                            numero={i + 1}
+                            disabled={isDraggingOverlay}
+                            onToggle={(c) => handleTogglePedido(p.id, c)}
+                            onSeparar={onSepararPedido ? (s) => onSepararPedido(task, p.id, s) : undefined}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <PedidosDescription description={task.description} />
+                    )}
                   </div>
                 </div>
               
