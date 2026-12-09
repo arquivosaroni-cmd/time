@@ -15,6 +15,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2, Calendar as CalendarIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { separarPedidos } from "@/lib/pedidos";
+import PedidosDescription from "./pedidos-description";
 import { format } from "date-fns";
 
 type EditTaskFormProps = {
@@ -207,6 +209,12 @@ export default function EditTaskForm({ initialData, onDone, onTaskUpdate, workgr
           disabled={isSaving}
           className="bg-muted/30"
         />
+        {separarPedidos(description) && (
+          <div className="rounded-md border bg-muted/20 p-3 text-xs leading-relaxed">
+            <div className="text-[10px] font-bold uppercase opacity-60 mb-2">Visualização dos pedidos</div>
+            <PedidosDescription description={description} />
+          </div>
+        )}
       </div>
 
       <div className="grid gap-2">

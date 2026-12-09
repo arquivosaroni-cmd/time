@@ -28,6 +28,9 @@ import { useToast } from "@/hooks/use-toast";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import PedidosDescription from "./pedidos-description";
+import { separarPedidos } from "@/lib/pedidos";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
@@ -137,6 +140,8 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
       dueLabel,
     };
   }, [task.createdAt, task.deadlineAt, now]);
+
+  const pedidosCount = useMemo(() => separarPedidos(task.description)?.blocos.length ?? 0, [task.description]);
 
   const style = {
     transform: transform ? CSS.Translate.toString(transform) : undefined,
@@ -259,6 +264,11 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
                   <div className="flex items-start justify-between gap-2 w-full">
                     <CardTitle className="text-sm font-semibold leading-tight break-words">
                       {task.title}
+                      {pedidosCount > 1 && (
+                        <Badge variant="secondary" className="ml-2 align-middle text-[10px] px-1.5 py-0">
+                          {pedidosCount} pedidos
+                        </Badge>
+                      )}
                     </CardTitle>
                     {deadlineProgress?.dueLabel && task.status !== 'Finalizado' && (
                       <span
@@ -345,8 +355,8 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, userWorkgr
                     </DropdownMenu>
                   </div>
 
-                  <div className="text-xs text-white font-normal whitespace-pre-wrap break-words w-full leading-relaxed">
-                    {task.description || "Sem descrição."}
+                  <div className="text-xs text-white font-normal break-words w-full leading-relaxed">
+                    <PedidosDescription description={task.description} />
                   </div>
                 </div>
               
