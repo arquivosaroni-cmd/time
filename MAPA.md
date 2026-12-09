@@ -5,7 +5,7 @@ App "Time": quadro Kanban colaborativo de tarefas por grupo de trabalho. Next.js
 ## Estrutura
 - `src/app/` — rotas (App Router): `page.tsx` (quadro), `(auth)/login`, `(auth)/signup`, `workgroups`, `profile`, `history`, `layout.tsx`.
 - `src/components/` — telas e peças: `task-board`, `task-column`, `task-card` (card + detalhe expandido), `task-create-dialog`/`create-task-form`, `task-edit-dialog`/`edit-task-form`, `status-history`, `header`, grupos (`create-/edit-workgroup-*`, `manage-members-dialog`), `pedidos-description` (exibição dos blocos PEDIDO N). `ui/` = shadcn.
-- `src/lib/` — `types.ts` (modelo), `utils.ts`, `data.ts`, `pedidos.ts` (parser só de exibição dos blocos PEDIDO N).
+- `src/lib/` — `types.ts` (modelo), `utils.ts`, `data.ts`, `pedidos.ts` (parser só de exibição dos blocos PEDIDO N), `ordem.ts` (ordem das tasks na coluna).
 - `src/firebase/` — provider, hooks `use-collection`/`use-doc`, login não bloqueante, updates não bloqueantes, notificações (FCM), erros.
 - `src/hooks/` — workgroup selecionado, PWA, mobile, toast.
 - `src/ai/` — genkit (não é o caminho principal).
@@ -13,7 +13,8 @@ App "Time": quadro Kanban colaborativo de tarefas por grupo de trabalho. Next.js
 - `firestore.rules` (raiz) — regras. Existe também `src/firestore.rules`.
 
 ## Modelo de dados (Firestore)
-- `workgroups/{wg}/tasks/{id}` — `ServiceTask` (src/lib/types.ts): `id`, `workGroupId`, `title`, `description`, `status` (`Pendente` | `Em Produção` | `Finalizado`), `assignedUserId`, `createdAt`, `statusHistory[]` (`status`, `timestamp`, `userId`), `correlationId?`, `archivedAt?`, `isPriority?`, `priorityAt?`, `deadlineAt?`, `position?`, `deadlineNotificationSent?`, `showStatusColor?`.
+- `workgroups/{wg}/tasks/{id}` — `ServiceTask` (src/lib/types.ts): `id`, `workGroupId`, `title`, `description`, `status` (`Pendente` | `Em Produção` | `Finalizado`), `assignedUserId`, `createdAt`, `statusHistory[]` (`status`, `timestamp`, `userId`), `correlationId?`, `archivedAt?`, `isPriority?`, `priorityAt?`, `deadlineAt?`, `position?` (legado, não usado na exibição), `ordemManual?`, `deadlineNotificationSent?`, `showStatusColor?`.
+- Ordem na coluna (`src/lib/ordem.ts`): bloco prioritário, depois o resto; em cada bloco, automática (chave verde, prazo, criação). Arrastar dentro da coluna grava `ordemManual` (índice no bloco) e a task fica ali; qualquer mudança de status (`handleStatusChange` em `task-board`) apaga `ordemManual`.
 - `correlationId` liga as cópias da mesma tarefa em vários workgroups (excluir/arquivar "universal" busca por ele em todos os grupos do usuário; sem ele usa o próprio `id`).
 - `archived_tasks/{workGroupId}_{taskId}` — tarefas arquivadas (cópia + `archivedAt`).
 - `users/{uid}` (`UserProfile`), `workgroups/{id}` (`WorkGroup`), memberships (`WorkGroupMembership`, `UserWorkgroupMembership`).
