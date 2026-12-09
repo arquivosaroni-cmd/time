@@ -36,6 +36,7 @@ PEDIDO 2
 - Campos `pedidos[]` (`id`, `texto`, `criadoEm`, `gravacao`) e `pedidoIds[]` na task; `description` e `showStatusColor` são derivados (`camposDerivados` em `src/lib/pedidos.ts`, que também tem `chaveTitulo` = normalização do backend).
 - `src/lib/pedidos-ops.ts`: `juntarTasks`, `separarPedido`, `acharMesmoTitulo` (só no workgroup atual; origem arquivada em `archived_tasks`).
 - Card com `pedidos` ≥2 mostra sub-cards (`PedidoSubCard` em `task-card.tsx`) arrastáveis (id `pedido:<task>:<pedido>`) + menu "Separar pedido →". Juntar: arrastar sobre card de mesmo título/coluna (confirma, `task-board`), mudar de coluna (automático) e Nova tarefa em Pendente com título existente (`task-create-dialog`).
+- Chave verde do card (`gravacaoDoCard`, `showStatusColor`): acesa se QUALQUER pedido tem gravação; ligar/desligar a chave do card liga/desliga todos (contrato v1.1).
 - Task sem `pedidos` = 1 pedido implícito; só ganha `pedidos` ao juntar/separar.
 
 ## Publicação

@@ -63,13 +63,13 @@ export function camposDerivados(pedidos: Pedido[]) {
     pedidos,
     pedidoIds: pedidos.map((p) => p.id),
     description: descricaoDosPedidos(pedidos),
-    showStatusColor: pedidos.length > 0 && pedidos.every((p) => p.gravacao),
+    showStatusColor: pedidos.some((p) => p.gravacao),
   };
 }
 
-/** Chave verde do card: acesa só se todos os pedidos têm gravação. */
+/** Chave verde do card: acesa se QUALQUER pedido tem gravação. */
 export function gravacaoDoCard(task: ServiceTask): boolean {
-  if (temPedidos(task)) return (task.pedidos as Pedido[]).every((p) => p.gravacao);
+  if (temPedidos(task)) return (task.pedidos as Pedido[]).some((p) => p.gravacao);
   return !!task.showStatusColor;
 }
 

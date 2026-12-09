@@ -235,7 +235,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
     try {
       await updateDoc(doc(firestore, `workgroups/${task.workGroupId}/tasks`, task.id), {
         pedidos: novos,
-        showStatusColor: novos.every((p) => p.gravacao),
+        showStatusColor: novos.some((p) => p.gravacao),
       });
     } catch (error) {
       console.error("Erro ao alternar gravação do pedido:", error);
