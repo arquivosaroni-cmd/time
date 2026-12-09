@@ -1,0 +1,40 @@
+# MAPA — projeto time
+
+App "Time": quadro Kanban colaborativo de tarefas por grupo de trabalho. Next.js 15 (TypeScript, Tailwind, shadcn/ui, dnd-kit, PWA) + Firebase Auth + Firestore. Criado no Firebase Studio (o usuário também edita por lá).
+
+## Estrutura
+- `src/app/` — rotas (App Router): `page.tsx` (quadro), `(auth)/login`, `(auth)/signup`, `workgroups`, `profile`, `history`, `layout.tsx`.
+- `src/components/` — telas e peças: `task-board`, `task-column`, `task-card` (card + detalhe expandido), `task-create-dialog`/`create-task-form`, `task-edit-dialog`/`edit-task-form`, `status-history`, `header`, grupos (`create-/edit-workgroup-*`, `manage-members-dialog`), `pedidos-description` (exibição dos blocos PEDIDO N). `ui/` = shadcn.
+- `src/lib/` — `types.ts` (modelo), `utils.ts`, `data.ts`, `pedidos.ts` (parser só de exibição dos blocos PEDIDO N).
+- `src/firebase/` — provider, hooks `use-collection`/`use-doc`, login não bloqueante, updates não bloqueantes, notificações (FCM), erros.
+- `src/hooks/` — workgroup selecionado, PWA, mobile, toast.
+- `src/ai/` — genkit (não é o caminho principal).
+- `functions/` — Cloud Functions (`functions/src/index.ts`; há também uma cópia em `src/functions/src/index.ts`).
+- `firestore.rules` (raiz) — regras. Existe também `src/firestore.rules`.
+
+## Modelo de dados (Firestore)
+- `workgroups/{wg}/tasks/{id}` — `ServiceTask` (src/lib/types.ts): `id`, `workGroupId`, `title`, `description`, `status` (`Pendente` | `Em Produção` | `Finalizado`), `assignedUserId`, `createdAt`, `statusHistory[]` (`status`, `timestamp`, `userId`), `correlationId?`, `archivedAt?`, `isPriority?`, `priorityAt?`, `deadlineAt?`, `position?`, `deadlineNotificationSent?`, `showStatusColor?`.
+- `correlationId` liga as cópias da mesma tarefa em vários workgroups (excluir/arquivar "universal" busca por ele em todos os grupos do usuário; sem ele usa o próprio `id`).
+- `archived_tasks/{workGroupId}_{taskId}` — tarefas arquivadas (cópia + `archivedAt`).
+- `users/{uid}` (`UserProfile`), `workgroups/{id}` (`WorkGroup`), memberships (`WorkGroupMembership`, `UserWorkgroupMembership`).
+
+## Pedidos agrupados (escritos pelo backend `pedidos-trofeus`)
+O backend (`/root/projetos/pedidos-trofeus/app/blocos.py`) junta pedidos do mesmo cliente numa task só. Formato da `description` com 2+ pedidos:
+```
+Quantidade total (todos os pedidos): N      <- cabeçalho opcional (+ outras linhas "antes")
+
+PEDIDO 1
+<corpo do pedido 1>
+
+PEDIDO 2
+<corpo do pedido 2>
+```
+- Marca = linha que, sem espaços nas pontas, é exatamente `PEDIDO <número>`. Com um pedido só, a descrição volta ao formato simples (sem `PEDIDO 1`).
+- O backend relê a descrição atual e regrava só o bloco do pedido; se os blocos não batem com sua tabela, não grava. **Não alterar o texto salvo**: a exibição (`src/lib/pedidos.ts`, `pedidos-description.tsx`) só formata na tela. Editar à mão na textarea é permitido, mas quebrar as marcas pode fazer o backend parar de atualizar a task.
+
+## Publicação
+- Push na `main` → Firebase App Hosting publica o app (`apphosting.yaml`). Tratar todo push na `main` como produção.
+- Cloud Functions e `firestore.rules` NÃO sobem com o push: o usuário roda `firebase deploy`.
+
+## Verificação local (celular, sem navegador)
+`npm --prefix /root/projetos/time ci --ignore-scripts` (uma vez) e `node_modules/.bin/tsc -p . --noEmit`. Não rodar `next build`/`next dev`.
