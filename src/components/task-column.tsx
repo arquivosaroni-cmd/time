@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import TaskCard from "./task-card";
 import { ServiceTask, Status } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, ensureDate } from "@/lib/utils";
+import { gravacaoDoCard } from "@/lib/pedidos";
 import { Archive, History, Loader2 } from "lucide-react";
 import { Button } from "./ui/button";
 import Link from "next/link";
@@ -73,28 +74,31 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
   const { toast } = useToast();
   const [isArchivingAll, setIsArchivingAll] = useState(false);
 
+  // Ordem automática (o campo `position` continua no banco, mas não é usado na exibição):
+  // prioritárias em bloco separado; dentro de cada bloco, chave verde ligada primeiro,
+  // depois prazo (deadlineAt) mais cedo, sem prazo no fim, empate = createdAt mais antigo.
   const sortedTasks = useMemo(() => {
+    const tempo = (t: any): number | null => {
+      if (!t) return null;
+      const ms = ensureDate(t).getTime();
+      return Number.isNaN(ms) ? null : ms;
+    };
     return [...tasks].sort((a, b) => {
-      const getTimeInt = (t: any) => {
-        if (!t) return 0;
-        if (t instanceof Date) return t.getTime();
-        if (t.toDate) return t.toDate().getTime();
-        return new Date(t).getTime();
-      };
+      if (!!a.isPriority !== !!b.isPriority) return a.isPriority ? -1 : 1;
 
-      if (a.isPriority && b.isPriority) {
-        const timeA = getTimeInt(a.priorityAt || a.createdAt);
-        const timeB = getTimeInt(b.priorityAt || b.createdAt);
-        return timeA - timeB;
+      const verdeA = gravacaoDoCard(a);
+      const verdeB = gravacaoDoCard(b);
+      if (verdeA !== verdeB) return verdeA ? -1 : 1;
+
+      const prazoA = tempo(a.deadlineAt);
+      const prazoB = tempo(b.deadlineAt);
+      if (prazoA !== prazoB) {
+        if (prazoA === null) return 1;
+        if (prazoB === null) return -1;
+        return prazoA - prazoB;
       }
-      
-      if (a.isPriority) return -1;
-      if (b.isPriority) return 1;
 
-      // Regular tasks use 'position' for sorting to preserve 'createdAt' for time bar
-      const posA = getTimeInt(a.position || a.createdAt);
-      const posB = getTimeInt(b.position || b.createdAt);
-      return posA - posB;
+      return (tempo(a.createdAt) ?? 0) - (tempo(b.createdAt) ?? 0);
     });
   }, [tasks]);
 
