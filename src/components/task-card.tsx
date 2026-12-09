@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "./ui/button";
 import { Switch } from "@/components/ui/switch";
-import { MoreHorizontal, Trash2, Edit, ArrowRight, Clock, Archive, GripVertical } from "lucide-react";
+import { MoreHorizontal, Trash2, Edit, ArrowRight, ArrowLeft, Clock, Archive, GripVertical } from "lucide-react";
 import { useFirestore, useUser, useDoc, useMemoFirebase } from "@/firebase";
 import { doc, collection, query, where, getDocs, writeBatch, serverTimestamp, updateDoc } from "firebase/firestore";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./ui/alert-dialog";
@@ -107,6 +107,9 @@ function PedidoSubCard({
     data: { tipo: "pedido", taskId: task.id, pedidoId: pedido.id },
   });
   const destinos = statuses.filter((s) => s !== task.status);
+  const idx = statuses.indexOf(task.status);
+  const anterior = idx > 0 ? statuses[idx - 1] : null;
+  const proximo = idx >= 0 && idx < statuses.length - 1 ? statuses[idx + 1] : null;
   return (
     <div
       ref={setNodeRef}
@@ -129,6 +132,32 @@ function PedidoSubCard({
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="text-[11px] font-black uppercase tracking-wider text-primary">PEDIDO {numero}</span>
           <div className="flex items-center gap-1">
+            {onSeparar && anterior && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={`Mover este pedido para ${colunasNomes[anterior]}`}
+                title={`Mover este pedido para ${colunasNomes[anterior]}`}
+                onClick={() => onSeparar(anterior)}
+                className="h-9 w-9 rounded-full bg-transparent border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300 hover:border-red-500/50"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            )}
+            {onSeparar && proximo && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={`Mover este pedido para ${colunasNomes[proximo]}`}
+                title={`Mover este pedido para ${colunasNomes[proximo]}`}
+                onClick={() => onSeparar(proximo)}
+                className="h-9 w-9 rounded-full bg-transparent border-green-500/30 text-green-400 hover:bg-green-500/10 hover:text-green-300 hover:border-green-500/50"
+              >
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            )}
             <Switch
               checked={pedido.gravacao}
               onCheckedChange={onToggle}
