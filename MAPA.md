@@ -14,7 +14,7 @@ App "Time": quadro Kanban colaborativo de tarefas por grupo de trabalho. Next.js
 
 ## Modelo de dados (Firestore)
 - `workgroups/{wg}/tasks/{id}` — `ServiceTask` (src/lib/types.ts): `id`, `workGroupId`, `title`, `description`, `status` (`Pendente` | `Em Produção` | `Finalizado`), `assignedUserId`, `createdAt`, `statusHistory[]` (`status`, `timestamp`, `userId`), `correlationId?`, `archivedAt?`, `isPriority?`, `priorityAt?`, `deadlineAt?`, `position?` (legado, não usado na exibição), `ordemManual?`, `deadlineNotificationSent?`, `showStatusColor?`.
-- Ordem na coluna (`src/lib/ordem.ts`): bloco prioritário, depois o resto; em cada bloco, automática (chave verde, prazo, criação). Arrastar dentro da coluna grava `ordemManual` (índice no bloco) e a task fica ali; qualquer mudança de status (`handleStatusChange` em `task-board`) apaga `ordemManual`.
+- Ordem na coluna (`src/lib/ordem.ts`): bloco prioritário, depois o resto; em cada bloco, automática (dia do prazo em America/Sao_Paulo, sem prazo no fim; no mesmo dia chave verde primeiro; depois horário do prazo e criação). Arrastar dentro da coluna grava `ordemManual` (índice no bloco) e a task fica ali; qualquer mudança de status (`handleStatusChange` em `task-board`) apaga `ordemManual`.
 - `correlationId` liga as cópias da mesma tarefa em vários workgroups (excluir/arquivar "universal" busca por ele em todos os grupos do usuário; sem ele usa o próprio `id`).
 - `archived_tasks/{workGroupId}_{taskId}` — tarefas arquivadas (cópia + `archivedAt`).
 - `users/{uid}` (`UserProfile`), `workgroups/{id}` (`WorkGroup`), memberships (`WorkGroupMembership`, `UserWorkgroupMembership`).

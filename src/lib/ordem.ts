@@ -1,6 +1,6 @@
 // Ordem de exibição das tasks numa coluna.
-// Automática: chave verde ligada primeiro, depois prazo (deadlineAt) mais cedo (sem prazo no fim),
-// empate = createdAt mais antigo. Exceção: task com `ordemManual` (índice gravado ao arrastar
+// Automática: dia do prazo (deadlineAt, fuso America/Sao_Paulo) mais cedo primeiro (sem prazo no fim);
+// no mesmo dia, chave verde ligada primeiro; depois horário do prazo; empate = createdAt mais antigo. Exceção: task com `ordemManual` (índice gravado ao arrastar
 // dentro da mesma coluna) fica nesse índice do seu bloco até mudar de status.
 // Prioritárias e não prioritárias são blocos separados; o índice manual vale dentro do bloco.
 import type { ServiceTask } from "@/lib/types";
@@ -13,19 +13,39 @@ const tempo = (t: any): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
+// Dia (AAAA-MM-DD) no fuso de São Paulo; en-CA formata como AAAA-MM-DD, comparável como texto.
+const formatoDia = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const diaSP = (ms: number | null): string | null =>
+  ms === null ? null : formatoDia.format(new Date(ms));
+
 function compararAuto(a: ServiceTask, b: ServiceTask): number {
+  const prazoA = tempo(a.deadlineAt);
+  const prazoB = tempo(b.deadlineAt);
+
+  // 1) Dia do prazo (sem prazo no fim).
+  const diaA = diaSP(prazoA);
+  const diaB = diaSP(prazoB);
+  if (diaA !== diaB) {
+    if (diaA === null) return 1;
+    if (diaB === null) return -1;
+    return diaA < diaB ? -1 : 1;
+  }
+
+  // 2) No mesmo dia (ou ambas sem prazo): chave verde primeiro.
   const verdeA = gravacaoDoCard(a);
   const verdeB = gravacaoDoCard(b);
   if (verdeA !== verdeB) return verdeA ? -1 : 1;
 
-  const prazoA = tempo(a.deadlineAt);
-  const prazoB = tempo(b.deadlineAt);
-  if (prazoA !== prazoB) {
-    if (prazoA === null) return 1;
-    if (prazoB === null) return -1;
-    return prazoA - prazoB;
-  }
+  // 3) Horário do prazo.
+  if (prazoA !== null && prazoB !== null && prazoA !== prazoB) return prazoA - prazoB;
 
+  // 4) createdAt mais antigo.
   return (tempo(a.createdAt) ?? 0) - (tempo(b.createdAt) ?? 0);
 }
 
