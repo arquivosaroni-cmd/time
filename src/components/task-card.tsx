@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useEffect, useState, type ReactNode } from "react";
 import {
   Card,
   CardTitle,
@@ -87,84 +87,105 @@ const UserDisplay = ({ userId }: { userId: string }) => {
 
 const colunasNomes: Record<Status, string> = { Pendente: "Pendente", "Em Produção": "Produção", Finalizado: "Finalizado" };
 
+// Sinalizadores do sub-card na cor da coluna (mesmas cores das colunas/bordas dos cards).
+const subCardCores: Record<Status, { borda: string; faixa: string; marcador: string }> = {
+  Pendente: { borda: "border-orange-400/40 bg-orange-500/5", faixa: "border-l-orange-400", marcador: "text-orange-500" },
+  "Em Produção": { borda: "border-yellow-400/40 bg-yellow-500/5", faixa: "border-l-yellow-400", marcador: "text-yellow-500" },
+  Finalizado: { borda: "border-green-400/40 bg-green-500/5", faixa: "border-l-green-400", marcador: "text-green-500" },
+};
+
 function PedidoSubCard({
   task,
-  pedido,
+  pedidoId,
+  gravacao,
   numero,
   onToggle,
   onSeparar,
+  onMover,
+  unico,
   disabled,
+  children,
 }: {
   task: ServiceTask;
-  pedido: Pedido;
+  pedidoId: string;
+  gravacao: boolean;
   numero: number;
   onToggle: (checked: boolean) => void;
   onSeparar?: (status: Status) => void;
+  /** Card de um pedido só: → / ← movem o card inteiro (sem separar, sem gravar nada novo). */
+  onMover?: (status: Status) => void;
+  unico?: boolean;
   disabled?: boolean;
+  children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id: `pedido:${task.id}:${pedido.id}`,
-    disabled,
-    data: { tipo: "pedido", taskId: task.id, pedidoId: pedido.id },
+    id: `pedido:${task.id}:${pedidoId}`,
+    disabled: disabled || unico,
+    data: { tipo: "pedido", taskId: task.id, pedidoId },
   });
+  const mover = unico ? onMover : onSeparar;
   const destinos = statuses.filter((s) => s !== task.status);
   const idx = statuses.indexOf(task.status);
   const anterior = idx > 0 ? statuses[idx - 1] : null;
   const proximo = idx >= 0 && idx < statuses.length - 1 ? statuses[idx + 1] : null;
+  const cores = subCardCores[task.status] ?? subCardCores.Pendente;
   return (
     <div
       ref={setNodeRef}
       className={cn(
-        "rounded-md border bg-muted/20 p-2 flex gap-2",
-        pedido.gravacao ? "border-l-4 border-l-green-500" : "border-l-4 border-l-muted-foreground/30",
+        "w-full mx-auto rounded-md border p-2 flex gap-2 border-l-4",
+        cores.borda,
+        gravacao ? cores.faixa : "border-l-muted-foreground/30",
         isDragging && "opacity-30"
       )}
     >
-      <div
-        {...attributes}
-        {...listeners}
-        className="cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-foreground touch-none shrink-0 pt-0.5"
-        style={{ touchAction: "none" }}
-        aria-label="Arrastar pedido para outra coluna"
-      >
-        <GripVertical className="h-4 w-4" />
-      </div>
+      {!unico && (
+        <div
+          {...attributes}
+          {...listeners}
+          className="cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-foreground touch-none shrink-0 pt-0.5"
+          style={{ touchAction: "none" }}
+          aria-label="Arrastar pedido para outra coluna"
+        >
+          <GripVertical className="h-4 w-4" />
+        </div>
+      )}
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2 mb-1">
-          <span className="text-[11px] font-black uppercase tracking-wider text-primary">PEDIDO {numero}</span>
+          <span className={cn("text-[11px] font-black uppercase tracking-wider", cores.marcador)}>PEDIDO {numero}</span>
           <div className="flex items-center gap-1">
-            {onSeparar && anterior && (
+            {mover && anterior && (
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
                 aria-label={`Mover este pedido para ${colunasNomes[anterior]}`}
                 title={`Mover este pedido para ${colunasNomes[anterior]}`}
-                onClick={() => onSeparar(anterior)}
+                onClick={() => mover(anterior)}
                 className="h-9 w-9 rounded-full bg-transparent border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300 hover:border-red-500/50"
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
             )}
-            {onSeparar && proximo && (
+            {mover && proximo && (
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
                 aria-label={`Mover este pedido para ${colunasNomes[proximo]}`}
                 title={`Mover este pedido para ${colunasNomes[proximo]}`}
-                onClick={() => onSeparar(proximo)}
+                onClick={() => mover(proximo)}
                 className="h-9 w-9 rounded-full bg-transparent border-green-500/30 text-green-400 hover:bg-green-500/10 hover:text-green-300 hover:border-green-500/50"
               >
                 <ArrowRight className="h-4 w-4" />
               </Button>
             )}
             <Switch
-              checked={pedido.gravacao}
+              checked={gravacao}
               onCheckedChange={onToggle}
               className="scale-75 data-[state=checked]:bg-green-500"
             />
-            {onSeparar && (
+            {onSeparar && !unico && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full">
@@ -183,7 +204,7 @@ function PedidoSubCard({
             )}
           </div>
         </div>
-        <div className="whitespace-pre-wrap break-words">{pedido.texto}</div>
+        {children}
       </div>
     </div>
   );
@@ -501,23 +522,46 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
                     </DropdownMenu>
                   </div>
 
-                  <div className="text-xs text-white font-normal break-words w-full leading-relaxed">
+                  {/* -ml-10 compensa a coluna do arraste (pl-[52px] vs pr-3): margens laterais iguais (12px). */}
+                  <div className="text-xs text-white font-normal break-words leading-relaxed -ml-10">
                     {mostrarSubCards ? (
-                      <div className="flex flex-col gap-2">
+                      <div className="flex flex-col items-center gap-2">
                         {(pedidosEstruturados as Pedido[]).map((p, i) => (
                           <PedidoSubCard
                             key={p.id}
                             task={task}
-                            pedido={p}
+                            pedidoId={p.id}
+                            gravacao={p.gravacao}
                             numero={i + 1}
                             disabled={isDraggingOverlay}
                             onToggle={(c) => handleTogglePedido(p.id, c)}
                             onSeparar={onSepararPedido ? (s) => onSepararPedido(task, p.id, s) : undefined}
-                          />
+                          >
+                            <div className="whitespace-pre-wrap break-words">{p.texto}</div>
+                          </PedidoSubCard>
                         ))}
                       </div>
                     ) : (
-                      <PedidosDescription description={task.description} />
+                      // Um pedido só (ou task sem `pedidos` = 1 implícito): mesmo sub-card, só exibição.
+                      // Chave = chave do card; → / ← movem o card (mesmo onStatusChange do card).
+                      <div className="flex flex-col items-center">
+                        <PedidoSubCard
+                          task={task}
+                          pedidoId={pedidosEstruturados?.[0]?.id ?? task.id}
+                          gravacao={gravacaoCard}
+                          numero={1}
+                          unico
+                          disabled={isDraggingOverlay}
+                          onToggle={handleToggleStatusColor}
+                          onMover={(s) => onStatusChange(task.id, s)}
+                        >
+                          {pedidosEstruturados ? (
+                            <div className="whitespace-pre-wrap break-words">{pedidosEstruturados[0].texto}</div>
+                          ) : (
+                            <PedidosDescription description={task.description} />
+                          )}
+                        </PedidoSubCard>
+                      </div>
                     )}
                   </div>
                 </div>
