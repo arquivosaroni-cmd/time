@@ -87,11 +87,11 @@ const UserDisplay = ({ userId }: { userId: string }) => {
 
 const colunasNomes: Record<Status, string> = { Pendente: "Pendente", "Em Produção": "Produção", Finalizado: "Finalizado" };
 
-// Sinalizadores do sub-card na cor da coluna (mesmas cores das colunas/bordas dos cards).
-const subCardCores: Record<Status, { borda: string; faixa: string; marcador: string }> = {
-  Pendente: { borda: "border-orange-400/40 bg-orange-500/5", faixa: "border-l-orange-400", marcador: "text-orange-500" },
-  "Em Produção": { borda: "border-yellow-400/40 bg-yellow-500/5", faixa: "border-l-yellow-400", marcador: "text-yellow-500" },
-  Finalizado: { borda: "border-green-400/40 bg-green-500/5", faixa: "border-l-green-400", marcador: "text-green-500" },
+// Faixa lateral do sub-card quando a gravação está ligada: cor da coluna.
+const subCardFaixa: Record<Status, string> = {
+  Pendente: "border-l-orange-400",
+  "Em Produção": "border-l-yellow-400",
+  Finalizado: "border-l-green-400",
 };
 
 function PedidoSubCard({
@@ -101,7 +101,6 @@ function PedidoSubCard({
   numero,
   onToggle,
   onSeparar,
-  onMover,
   unico,
   disabled,
   children,
@@ -112,8 +111,7 @@ function PedidoSubCard({
   numero: number;
   onToggle: (checked: boolean) => void;
   onSeparar?: (status: Status) => void;
-  /** Card de um pedido só: → / ← movem o card inteiro (sem separar, sem gravar nada novo). */
-  onMover?: (status: Status) => void;
+  /** Card de um pedido só: só o texto (sem rótulo, chave, botões, arraste ou menu). */
   unico?: boolean;
   disabled?: boolean;
   children: ReactNode;
@@ -123,19 +121,17 @@ function PedidoSubCard({
     disabled: disabled || unico,
     data: { tipo: "pedido", taskId: task.id, pedidoId },
   });
-  const mover = unico ? onMover : onSeparar;
   const destinos = statuses.filter((s) => s !== task.status);
   const idx = statuses.indexOf(task.status);
   const anterior = idx > 0 ? statuses[idx - 1] : null;
   const proximo = idx >= 0 && idx < statuses.length - 1 ? statuses[idx + 1] : null;
-  const cores = subCardCores[task.status] ?? subCardCores.Pendente;
+  const faixa = subCardFaixa[task.status] ?? subCardFaixa.Pendente;
   return (
     <div
       ref={setNodeRef}
       className={cn(
-        "w-full mx-auto rounded-md border p-2 flex gap-2 border-l-4",
-        cores.borda,
-        gravacao ? cores.faixa : "border-l-muted-foreground/30",
+        "w-full mx-auto rounded-md border bg-muted/20 p-2 flex gap-2 border-l-4",
+        gravacao ? faixa : "border-l-muted-foreground/30",
         isDragging && "opacity-30"
       )}
     >
@@ -151,30 +147,31 @@ function PedidoSubCard({
         </div>
       )}
       <div className="flex-1 min-w-0">
+        {!unico && (
         <div className="flex items-center justify-between gap-2 mb-1">
-          <span className={cn("text-[11px] font-black uppercase tracking-wider", cores.marcador)}>PEDIDO {numero}</span>
+          <span className="text-[11px] font-black uppercase tracking-wider text-primary">PEDIDO {numero}</span>
           <div className="flex items-center gap-1">
-            {mover && anterior && (
+            {onSeparar && anterior && (
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
                 aria-label={`Mover este pedido para ${colunasNomes[anterior]}`}
                 title={`Mover este pedido para ${colunasNomes[anterior]}`}
-                onClick={() => mover(anterior)}
+                onClick={() => onSeparar(anterior)}
                 className="h-9 w-9 rounded-full bg-transparent border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300 hover:border-red-500/50"
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
             )}
-            {mover && proximo && (
+            {onSeparar && proximo && (
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
                 aria-label={`Mover este pedido para ${colunasNomes[proximo]}`}
                 title={`Mover este pedido para ${colunasNomes[proximo]}`}
-                onClick={() => mover(proximo)}
+                onClick={() => onSeparar(proximo)}
                 className="h-9 w-9 rounded-full bg-transparent border-green-500/30 text-green-400 hover:bg-green-500/10 hover:text-green-300 hover:border-green-500/50"
               >
                 <ArrowRight className="h-4 w-4" />
@@ -185,7 +182,7 @@ function PedidoSubCard({
               onCheckedChange={onToggle}
               className="scale-75 data-[state=checked]:bg-green-500"
             />
-            {onSeparar && !unico && (
+            {onSeparar && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full">
@@ -204,6 +201,7 @@ function PedidoSubCard({
             )}
           </div>
         </div>
+        )}
         {children}
       </div>
     </div>
@@ -543,7 +541,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
                       </div>
                     ) : (
                       // Um pedido só (ou task sem `pedidos` = 1 implícito): mesmo sub-card, só exibição.
-                      // Chave = chave do card; → / ← movem o card (mesmo onStatusChange do card).
+                      // Só o texto: sem rótulo, chave própria ou → / ←; a faixa segue a chave do card.
                       <div className="flex flex-col items-center">
                         <PedidoSubCard
                           task={task}
@@ -553,7 +551,6 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
                           unico
                           disabled={isDraggingOverlay}
                           onToggle={handleToggleStatusColor}
-                          onMover={(s) => onStatusChange(task.id, s)}
                         >
                           {pedidosEstruturados ? (
                             <div className="whitespace-pre-wrap break-words">{pedidosEstruturados[0].texto}</div>
