@@ -26,6 +26,11 @@ export function temPedidos(task: Pick<ServiceTask, "pedidos">): boolean {
   return Array.isArray(task.pedidos) && task.pedidos.length > 0;
 }
 
+/** Quantidade de pedidos para os contadores: card com N itens em `pedidos` conta N; sem `pedidos` conta 1. */
+export function contarPedidos(tasks: Array<Pick<ServiceTask, "pedidos">>): number {
+  return tasks.reduce((soma, t) => soma + (temPedidos(t) ? (t.pedidos as unknown[]).length : 1), 0);
+}
+
 /** Pedidos da task. Sem o campo `pedidos`: blocos "PEDIDO N" da descrição, ou 1 pedido implícito (descrição inteira). */
 export function pedidosDaTask(task: ServiceTask): Pedido[] {
   if (temPedidos(task)) return task.pedidos as Pedido[];

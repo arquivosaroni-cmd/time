@@ -1,7 +1,7 @@
 // Ordem de exibição das tasks numa coluna.
 // Automática: dia do prazo (deadlineAt, fuso America/Sao_Paulo) mais cedo primeiro (sem prazo no fim);
 // no mesmo dia, chave verde ligada primeiro; depois horário do prazo; empate = createdAt mais antigo. Exceção: task com `ordemManual` (índice gravado ao arrastar
-// dentro da mesma coluna) fica nesse índice do seu bloco até mudar de status.
+// dentro da mesma coluna, ou ao soltar sobre um card de outra coluna) fica nesse índice do seu bloco até mudar de status.
 // Prioritárias e não prioritárias são blocos separados; o índice manual vale dentro do bloco.
 import type { ServiceTask } from "@/lib/types";
 import { ensureDate } from "@/lib/utils";
@@ -63,6 +63,34 @@ export function ordenarBloco(tasks: ServiceTask[]): ServiceTask[] {
     const idx = Math.max(0, Math.min(Math.floor(m.ordemManual as number), resultado.length));
     resultado.splice(idx, 0, m);
   }
+  return resultado;
+}
+
+/**
+ * `ordemManual` é um índice ABSOLUTO no bloco. Quando um card entra ou sai do bloco, os índices
+ * gravados dos outros cards manuais deixam de apontar para o mesmo lugar (eles "pulam" de vizinho).
+ * Estas funções devolvem os `ordemManual` que fazem `ordenarBloco` reproduzir exatamente `lista`
+ * (as automáticas de `lista` precisam estar na ordem automática entre si, o que vale para listas
+ * vindas de `ordenarBloco` com cards tirados ou inseridos por `inserirAuto`/posição de soltura).
+ */
+export function indicesManuais(
+  lista: ServiceTask[],
+  fixar?: string
+): Array<{ id: string; ordemManual: number }> {
+  const mudancas: Array<{ id: string; ordemManual: number }> = [];
+  lista.forEach((t, idx) => {
+    if ((t.id === fixar || temManual(t)) && t.ordemManual !== idx) {
+      mudancas.push({ id: t.id, ordemManual: idx });
+    }
+  });
+  return mudancas;
+}
+
+/** Insere `task` (sem ordem manual) na lista visível do bloco: logo antes da primeira automática que vem depois dela. */
+export function inserirAuto(lista: ServiceTask[], task: ServiceTask): ServiceTask[] {
+  const idx = lista.findIndex((t) => !temManual(t) && compararAuto(task, t) < 0);
+  const resultado = [...lista];
+  resultado.splice(idx < 0 ? resultado.length : idx, 0, task);
   return resultado;
 }
 

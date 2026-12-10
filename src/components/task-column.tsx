@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import TaskCard from "./task-card";
 import { ServiceTask, Status } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { ordenarColuna } from "@/lib/ordem";
+import { contarPedidos } from "@/lib/pedidos";
 import { Archive, History, Loader2 } from "lucide-react";
 import { Button } from "./ui/button";
 import Link from "next/link";
@@ -74,9 +74,10 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
   const { toast } = useToast();
   const [isArchivingAll, setIsArchivingAll] = useState(false);
 
-  // Ordem automática + exceções arrastadas à mão (`ordemManual`), ver src/lib/ordem.ts.
+  // `tasks` já chega ordenada pelo task-board (ordenarColuna sobre a coluna inteira, antes do filtro
+  // de pesquisa; ver src/lib/ordem.ts). Não reordenar aqui: com pesquisa, os índices manuais mudariam.
   // O campo `position` continua no banco, mas não é usado na exibição.
-  const sortedTasks = useMemo(() => ordenarColuna(tasks), [tasks]);
+  const sortedTasks = tasks;
 
   const priorityTasks = sortedTasks.filter(t => t.isPriority);
   const regularTasks = sortedTasks.filter(t => !t.isPriority);
@@ -333,7 +334,7 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
           {statusDisplayNames[title]}
         </h2>
         <Badge variant="outline" className={cn("text-[10px] h-5 min-w-[20px] justify-center font-bold text-background", badgeStatusColors[title])}>
-          {sortedTasks.length}
+          {contarPedidos(sortedTasks)}
         </Badge>
       </div>
       <ScrollArea className="p-2 bg-card/20 rounded-b-lg flex-1 min-h-0">

@@ -6,7 +6,7 @@ import { statuses } from "@/lib/data";
 import type { ServiceTask, Status, WorkGroup, WorkGroupMembership } from "@/lib/types";
 import TaskEditDialog from "./task-edit-dialog";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
-import { collection, query, doc, updateDoc, arrayUnion, where, deleteField, writeBatch } from "firebase/firestore";
+import { collection, query, doc, arrayUnion, where, deleteField, writeBatch } from "firebase/firestore";
 import { Skeleton } from "./ui/skeleton";
 import { cn, ensureDate } from "@/lib/utils";
 import TaskCreateDialog from "./task-create-dialog";
@@ -27,13 +27,13 @@ import {
   MeasuringStrategy,
 } from '@dnd-kit/core';
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { ordenarBloco } from "@/lib/ordem";
+import { indicesManuais, inserirAuto, ordenarBloco, ordenarColuna } from "@/lib/ordem";
 import TaskCard from "./task-card";
 import { Loader2, Search, X } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useToast } from "@/hooks/use-toast";
-import { chaveTitulo } from "@/lib/pedidos";
+import { chaveTitulo, contarPedidos } from "@/lib/pedidos";
 import { acharMesmoTitulo, juntarTasks, separarPedido } from "@/lib/pedidos-ops";
 import {
   AlertDialog,
@@ -155,20 +155,38 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
   const { data: selectedWorkgroup } = useDoc<WorkGroup>(selectedWorkgroupRef);
   const isOwner = selectedWorkgroup?.ownerId === user?.uid;
 
-  const handleStatusChange = async (taskId: string, newStatus: Status) => {
+  // Ordem visível de um bloco (coluna + prioridade), calculada com TODAS as tasks (sem o filtro de pesquisa).
+  const blocoVisivel = (status: Status, prioridade: boolean) =>
+    ordenarBloco((tasks || []).filter(t => t.status === status && !!t.isPriority === prioridade));
+
+  // `soltoEm`: card de outra coluna sobre o qual a task foi solta (e se ficou abaixo dele).
+  const handleStatusChange = async (taskId: string, newStatus: Status, soltoEm?: { overId: string; depois: boolean }) => {
     if (!workGroupId || !firestore || !user) return;
-    
+
     const currentTask = tasks?.find(t => t.id === taskId);
     if (!currentTask) return;
 
-    const taskRef = doc(firestore, `workgroups/${workGroupId}/tasks`, taskId);
+    const tasksPath = `workgroups/${workGroupId}/tasks`;
+    const taskRef = doc(firestore, tasksPath, taskId);
     const isPriorityUpdate = newStatus === 'Finalizado' ? false : (currentTask.isPriority ?? false);
+    const mudouDeColuna = currentTask.status !== newStatus;
+
+    // Bloco de origem sem a task: os cards manuais regravam o índice que têm na tela, senão
+    // (índice absoluto) eles pulariam uma posição ao perder a task que estava acima deles.
+    const reindexOrigem = mudouDeColuna
+      ? indicesManuais(blocoVisivel(currentTask.status, !!currentTask.isPriority).filter(t => t.id !== taskId))
+      : [];
 
     // Já existe task de mesmo título na coluna de destino: junta automaticamente.
     const destino = acharMesmoTitulo(tasks || [], currentTask.title, newStatus, taskId);
-    if (destino && currentTask.status !== newStatus) {
+    if (destino && mudouDeColuna) {
       try {
         await juntarTasks(firestore, currentTask, destino);
+        if (reindexOrigem.length > 0) {
+          const b = writeBatch(firestore);
+          reindexOrigem.forEach(m => b.update(doc(firestore, tasksPath, m.id), { ordemManual: m.ordemManual }));
+          await b.commit();
+        }
         toast({ title: "Pedidos juntados", description: `"${currentTask.title}" foi juntado à tarefa que já estava em ${statusDisplayNames[newStatus]}.` });
         setActiveTab(newStatus);
       } catch (error) {
@@ -178,19 +196,43 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
       return;
     }
 
+    // Bloco de destino com a task entrando: na posição onde foi solta (sobre um card do mesmo bloco)
+    // ou na posição automática. Os manuais do destino regravam o índice para não pular de vizinho.
+    let reindexDestino: Array<{ id: string; ordemManual: number }> = [];
+    let ordemDaTask: number | null = null;
+    if (mudouDeColuna) {
+      const entrando: ServiceTask = { ...currentTask, status: newStatus, isPriority: isPriorityUpdate, ordemManual: undefined };
+      const listaDestino = blocoVisivel(newStatus, isPriorityUpdate);
+      const idxSolto = soltoEm ? listaDestino.findIndex(t => t.id === soltoEm.overId) : -1;
+      let novaLista: ServiceTask[];
+      if (soltoEm && idxSolto >= 0) {
+        novaLista = [...listaDestino];
+        novaLista.splice(idxSolto + (soltoEm.depois ? 1 : 0), 0, entrando);
+        ordemDaTask = novaLista.indexOf(entrando);
+      } else {
+        novaLista = inserirAuto(listaDestino, entrando);
+      }
+      reindexDestino = indicesManuais(novaLista).filter(m => m.id !== taskId);
+    }
+
     try {
-      await updateDoc(taskRef, {
+      const batch = writeBatch(firestore);
+      batch.update(taskRef, {
         status: newStatus,
         assignedUserId: user.uid,
         isPriority: isPriorityUpdate,
-        // Mudou de status: perde a posição manual e volta à ordem automática.
-        ordemManual: deleteField(),
+        // Mudou de status: volta à ordem automática, salvo se foi solta sobre um card da coluna nova.
+        ordemManual: ordemDaTask === null ? deleteField() : ordemDaTask,
         statusHistory: arrayUnion({
           status: newStatus,
           timestamp: new Date(),
           userId: user.uid
         })
       });
+      [...reindexOrigem, ...reindexDestino].forEach(m =>
+        batch.update(doc(firestore, tasksPath, m.id), { ordemManual: m.ordemManual })
+      );
+      await batch.commit();
       setActiveTab(newStatus);
     } catch (error) {
       console.error("Erro ao atualizar status da tarefa:", error);
@@ -272,12 +314,16 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
          setJoinPending({ origem: activeTask, destino: overTask });
          return;
        }
-       if (!!activeTask.isPriority !== !!overTask.isPriority) return;
-
+       // Solta sobre um card de outra coluna: entra nessa posição (acima ou abaixo do card,
+       // conforme o centro do card arrastado). Se o card for de outro bloco de prioridade, ordem automática.
        if (activeTask.status !== overTask.status) {
-         handleStatusChange(activeIdVal, overTask.status);
+         const r = active.rect.current.translated;
+         const depois = !!r && r.top + r.height / 2 > over.rect.top + over.rect.height / 2;
+         handleStatusChange(activeIdVal, overTask.status, { overId: overTask.id, depois });
          return;
        }
+
+       if (!!activeTask.isPriority !== !!overTask.isPriority) return;
 
        // Reordenação manual dentro da coluna (mesmo bloco de prioridade): a task arrastada
        // ganha `ordemManual` = índice onde foi solta; as outras manuais do bloco regravam o
@@ -317,8 +363,11 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
     setTaskToEdit(null);
   };
 
+  // Ordena a coluna com TODAS as tasks e só depois aplica a pesquisa: `ordemManual` é um índice
+  // no bloco completo; ordenar a lista já filtrada punha os cards manuais em outro lugar.
   const filterTasksByStatus = (status: Status) => {
-    return filteredTasks.filter((task) => task.status === status);
+    const visiveis = new Set(filteredTasks.map((t) => t.id));
+    return ordenarColuna((tasks || []).filter((task) => task.status === status)).filter((t) => visiveis.has(t.id));
   };
 
   const activeTaskSnapshot = useMemo(() => filteredTasks.find(t => t.id === activeId), [activeId, filteredTasks]);
@@ -381,7 +430,7 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
               <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as Status)} className="w-full h-full flex flex-col">
                 <TabsList className="grid w-full grid-cols-3 mb-4 sticky top-0 bg-background z-10 p-1 rounded-full">
                   {statuses.map((s) => {
-                    const count = filterTasksByStatus(s).length;
+                    const count = contarPedidos(filterTasksByStatus(s));
                     return (
                       <TabsTrigger 
                         key={s} 
