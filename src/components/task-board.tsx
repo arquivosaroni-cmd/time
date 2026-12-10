@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import TaskColumn from "./task-column";
 import { statuses } from "@/lib/data";
 import type { ServiceTask, Status, WorkGroup, WorkGroupMembership } from "@/lib/types";
@@ -15,7 +15,8 @@ import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import {
   DndContext,
-  closestCorners,
+  closestCenter,
+  pointerWithin,
   KeyboardSensor,
   PointerSensor,
   TouchSensor,
@@ -25,8 +26,14 @@ import {
   DragOverlay,
   defaultDropAnimationSideEffects,
   MeasuringStrategy,
+  type Active,
+  type Over,
+  type Collision,
+  type CollisionDetection,
+  type DragMoveEvent,
 } from '@dnd-kit/core';
-import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { AlvoArrastoContext, type AlvoArrasto } from "./arrasto-alvo";
 import { indicesManuais, inserirAuto, ordenarBloco, ordenarColuna } from "@/lib/ordem";
 import TaskCard from "./task-card";
 import { Loader2, Search, X } from "lucide-react";
@@ -73,6 +80,9 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
   const [isLargeScreen, setIsLargeScreen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [joinPending, setJoinPending] = useState<{ origem: ServiceTask; destino: ServiceTask } | null>(null);
+  const [alvoArrasto, setAlvoArrasto] = useState<AlvoArrasto>(null);
+  // Último ponteiro visto pela detecção de colisão (null no arrasto por teclado).
+  const ponteiroRef = useRef<{ x: number; y: number } | null>(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -241,6 +251,66 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
 
   const handleDragStart = (event: any) => {
     setActiveId(event.active.id);
+    setAlvoArrasto(null);
+  };
+
+  const ehColuna = (id: unknown) => statuses.includes(id as Status);
+
+  // Detecção pelo PONTEIRO (não pelo retângulo do card arrastado): o card sob o ponteiro, na coluna
+  // sob o ponteiro. No vão entre dois cards (até 10px da borda) vale o card mais próximo; abaixo do
+  // último card vale a coluna (ordem automática). Teclado (sem ponteiro): closestCenter.
+  const deteccaoPeloPonteiro: CollisionDetection = (args) => {
+    const p = args.pointerCoordinates;
+    ponteiroRef.current = p ? { x: p.x, y: p.y } : null;
+    if (!p) return closestCenter(args);
+    const dentro = pointerWithin(args);
+    const coluna = dentro.find(c => ehColuna(c.id));
+    if (!coluna) return [];
+    const statusDe = (c: Collision) => c.data?.droppableContainer?.data?.current?.status;
+    const card = dentro.find(c => !ehColuna(c.id) && statusDe(c) === coluna.id);
+    if (card) return [card];
+    let melhor: Collision | null = null;
+    let menor = Infinity;
+    for (const d of args.droppableContainers) {
+      if (ehColuna(d.id) || d.data.current?.status !== coluna.id) continue;
+      const r = args.droppableRects.get(d.id);
+      if (!r || r.height === 0 || p.y < r.top - 10 || p.y > r.bottom + 10) continue;
+      const dist = p.y < r.top ? r.top - p.y : p.y > r.bottom ? p.y - r.bottom : 0;
+      if (dist < menor) {
+        menor = dist;
+        melhor = { id: d.id, data: { droppableContainer: d, value: dist } };
+      }
+    }
+    return melhor ? [melhor] : [coluna];
+  };
+
+  // Onde o card entra ao soltar (linha azul). Usado no movimento (linha) e no drop (gravação),
+  // com as mesmas regras do handleDragEnd/handleStatusChange; null = sem posição escolhida.
+  const calcularAlvo = (active: Active, over: Over | null): AlvoArrasto => {
+    if (!over || !tasks) return null;
+    if ((active.data.current as any)?.tipo === "pedido") return null;
+    const a = tasks.find(t => t.id === active.id);
+    const o = tasks.find(t => t.id === over.id);
+    if (!a || !o || a.id === o.id) return null;
+    if (a.status === o.status) {
+      if (chaveTitulo(a.title) === chaveTitulo(o.title)) return null; // juntar (pede confirmação)
+      if (!!a.isPriority !== !!o.isPriority) return null; // outro bloco: não move
+    } else {
+      if (!isLargeScreen) return null;
+      if (acharMesmoTitulo(tasks, a.title, o.status, a.id)) return null; // junta automaticamente
+      const prioridadeDestino = o.status === 'Finalizado' ? false : !!a.isPriority;
+      if (!!o.isPriority !== prioridadeDestino) return null; // outro bloco: ordem automática
+    }
+    const p = ponteiroRef.current;
+    const r = active.rect.current.translated;
+    const y = p ? p.y : r ? r.top + r.height / 2 : null;
+    const depois = y !== null && y > over.rect.top + over.rect.height / 2;
+    return { overId: o.id, depois };
+  };
+
+  const handleDragMove = (event: DragMoveEvent) => {
+    const novo = calcularAlvo(event.active, event.over);
+    setAlvoArrasto(prev => (prev?.overId === novo?.overId && prev?.depois === novo?.depois ? prev : novo));
   };
 
   const handleSepararPedido = async (task: ServiceTask, pedidoId: string, status: Status) => {
@@ -274,8 +344,11 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
 
   const handleDragEnd = async (event: DragEndEvent) => {
     setActiveId(null);
+    setAlvoArrasto(null);
     const { active, over } = event;
     if (!over || !firestore || !user || !workGroupId || !tasks) return;
+    // Mesmo cálculo da linha azul: a posição gravada é a que a linha mostrou.
+    const alvo = calcularAlvo(active, over);
 
     const activeIdVal = active.id as string;
     const overIdVal = over.id as string;
@@ -285,10 +358,10 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
     if (dadosAtivo?.tipo === "pedido") {
       const origem = tasks.find(t => t.id === dadosAtivo.taskId);
       if (!origem) return;
-      const alvo = statuses.includes(overIdVal as Status)
+      const statusAlvo = statuses.includes(overIdVal as Status)
         ? (overIdVal as Status)
         : tasks.find(t => t.id === overIdVal)?.status;
-      if (alvo) handleSepararPedido(origem, dadosAtivo.pedidoId, alvo);
+      if (statusAlvo) handleSepararPedido(origem, dadosAtivo.pedidoId, statusAlvo);
       return;
     }
 
@@ -314,29 +387,31 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
          setJoinPending({ origem: activeTask, destino: overTask });
          return;
        }
-       // Solta sobre um card de outra coluna: entra nessa posição (acima ou abaixo do card,
-       // conforme o centro do card arrastado). Se o card for de outro bloco de prioridade, ordem automática.
+       // Solta sobre um card de outra coluna: entra acima ou abaixo dele, conforme a linha azul
+       // (ponteiro). Sem linha (outro bloco de prioridade), ordem automática.
        if (activeTask.status !== overTask.status) {
-         const r = active.rect.current.translated;
-         const depois = !!r && r.top + r.height / 2 > over.rect.top + over.rect.height / 2;
-         handleStatusChange(activeIdVal, overTask.status, { overId: overTask.id, depois });
+         handleStatusChange(activeIdVal, overTask.status, alvo ?? undefined);
          return;
        }
 
-       if (!!activeTask.isPriority !== !!overTask.isPriority) return;
+       // Sem linha = outro bloco de prioridade: não move.
+       if (!alvo) return;
 
        // Reordenação manual dentro da coluna (mesmo bloco de prioridade): a task arrastada
-       // ganha `ordemManual` = índice onde foi solta; as outras manuais do bloco regravam o
-       // índice atual, para a exibição (src/lib/ordem.ts) reproduzir exatamente esta ordem.
-       // `position`/`priorityAt` não são alterados.
+       // ganha `ordemManual` = índice onde foi solta (acima/abaixo do card, como a linha azul
+       // mostrou); as outras manuais do bloco regravam o índice atual, para a exibição
+       // (src/lib/ordem.ts) reproduzir exatamente esta ordem. `position`/`priorityAt` não mudam.
        const bloco = ordenarBloco(
          tasks.filter(t => t.status === activeTask.status && !!t.isPriority === !!activeTask.isPriority)
        );
-       const activeIndex = bloco.findIndex(t => t.id === activeIdVal);
-       const overIndex = bloco.findIndex(t => t.id === overIdVal);
-       if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) return;
+       const ativa = bloco.find(t => t.id === activeIdVal);
+       const semAtiva = bloco.filter(t => t.id !== activeIdVal);
+       const idxAlvo = semAtiva.findIndex(t => t.id === alvo.overId);
+       if (!ativa || idxAlvo < 0) return;
 
-       const novaOrdem = arrayMove(bloco, activeIndex, overIndex);
+       const novaOrdem = [...semAtiva];
+       novaOrdem.splice(idxAlvo + (alvo.depois ? 1 : 0), 0, ativa);
+       if (novaOrdem.every((t, i) => t.id === bloco[i].id)) return; // soltou no mesmo lugar
        const batch = writeBatch(firestore);
        let mudou = false;
        novaOrdem.forEach((t, idx) => {
@@ -420,13 +495,19 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
           <DndContext
             key={`dnd-context-${refreshKey}`}
             sensors={sensors}
-            collisionDetection={closestCorners}
+            collisionDetection={deteccaoPeloPonteiro}
             measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
             onDragStart={handleDragStart}
+            onDragMove={handleDragMove}
+            onDragOver={handleDragMove}
             onDragEnd={handleDragEnd}
-            onDragCancel={() => setActiveId(null)}
+            onDragCancel={() => { setActiveId(null); setAlvoArrasto(null); }}
           >
-            <div className={cn("lg:hidden h-full flex flex-col", isLargeScreen && "hidden")}>
+            <AlvoArrastoContext.Provider value={alvoArrasto}>
+            {/* Só um dos layouts é montado: os dois juntos registravam os mesmos ids de card/coluna
+                no dnd-kit (o escondido, com retângulo zero, podia ganhar e desviar a detecção). */}
+            {!isLargeScreen ? (
+            <div className="lg:hidden h-full flex flex-col">
               <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as Status)} className="w-full h-full flex flex-col">
                 <TabsList className="grid w-full grid-cols-3 mb-4 sticky top-0 bg-background z-10 p-1 rounded-full">
                   {statuses.map((s) => {
@@ -464,8 +545,8 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
                 ))}
               </Tabs>
             </div>
-            
-            <div className={cn("hidden lg:grid lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)] gap-3 w-full h-full min-h-0 pb-4", !isLargeScreen && "lg:grid")}>
+            ) : (
+            <div className="grid grid-cols-3 grid-rows-[minmax(0,1fr)] gap-3 w-full h-full min-h-0 pb-4">
               {statuses.map((s) => (
                 <TaskColumn
                   key={s}
@@ -480,6 +561,8 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
                 />
               ))}
             </div>
+            )}
+            </AlvoArrastoContext.Provider>
 
             <DragOverlay
               dropAnimation={{
@@ -491,16 +574,22 @@ export default function TaskBoard({ workGroupId }: TaskBoardProps) {
               {activeId && activeId.startsWith("pedido:") ? (
                 <div className="rounded-md border bg-card px-3 py-2 text-xs font-bold shadow-2xl opacity-90">Separar pedido…</div>
               ) : activeId && activeTaskSnapshot ? (
-                <div className="w-[calc(100vw-32px)] lg:w-[350px] pointer-events-none">
-                  <TaskCard
-                    task={activeTaskSnapshot}
-                    onStatusChange={() => {}}
-                    onStartEdit={() => {}}
-                    userWorkgroupIDs={workgroupIDs}
-                    isOwner={isOwner}
-                    isDraggingOverlay
-                  />
-                </div>
+                // DndContext próprio: a cópia do card no overlay usa useSortable/useDraggable com o
+                // MESMO id do card original; no contexto principal ela substituía o nó ativo medido
+                // pelo dnd-kit e o overlay saía deslocado do ponteiro (e a colisão junto).
+                // Largura = a do card original (o DragOverlay já aplica width/height dele).
+                <DndContext>
+                  <div className="w-full pointer-events-none">
+                    <TaskCard
+                      task={activeTaskSnapshot}
+                      onStatusChange={() => {}}
+                      onStartEdit={() => {}}
+                      userWorkgroupIDs={workgroupIDs}
+                      isOwner={isOwner}
+                      isDraggingOverlay
+                    />
+                  </div>
+                </DndContext>
               ) : null}
             </DragOverlay>
           </DndContext>

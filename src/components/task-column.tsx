@@ -33,10 +33,11 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { useDroppable } from "@dnd-kit/core";
-import {
-  SortableContext,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
+import { SortableContext, type SortingStrategy } from "@dnd-kit/sortable";
+
+// Os cards não se deslocam durante o arrasto: a posição de destino é mostrada pela linha azul
+// (task-board/arrasto-alvo). Com deslocamento, os cards andavam sob o ponteiro e a linha pulava.
+const semDeslocamento: SortingStrategy = () => null;
 
 type TaskColumnProps = {
   id: string;
@@ -197,7 +198,7 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
             {isFinalized ? (
               <SortableContext
                 items={sortedTasks.map(t => t.id)}
-                strategy={verticalListSortingStrategy}
+                strategy={semDeslocamento}
               >
                 {sortedTasks.map(task => (
                   <TaskCard 
@@ -215,7 +216,7 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
               <>
                 <SortableContext
                   items={priorityTasks.map(t => t.id)}
-                  strategy={verticalListSortingStrategy}
+                  strategy={semDeslocamento}
                 >
                   <div className="space-y-2 mb-4">
                     {priorityTasks.map(task => (
@@ -245,7 +246,7 @@ export default function TaskColumn({ id, title, tasks, onStatusChange, onStartEd
                     )}
                     <SortableContext
                       items={regularTasks.map(t => t.id)}
-                      strategy={verticalListSortingStrategy}
+                      strategy={semDeslocamento}
                     >
                       <div className="space-y-2">
                         {regularTasks.map(task => (

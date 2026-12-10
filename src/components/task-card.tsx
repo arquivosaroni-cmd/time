@@ -31,6 +31,7 @@ import { statuses } from "@/lib/data";
 import { Split } from "lucide-react";
 import { type Pedido, temPedidos, gravacaoDoCard } from "@/lib/pedidos";
 import { CSS } from "@dnd-kit/utilities";
+import { useAlvoArrasto } from "./arrasto-alvo";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import PedidosDescription from "./pedidos-description";
@@ -200,9 +201,7 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
     transform,
     transition,
     isDragging,
-    over,
-    active
-  } = useSortable({ 
+  } = useSortable({
     id: task.id,
     disabled: isDraggingOverlay,
     data: {
@@ -279,9 +278,9 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
     zIndex: isDragging ? 50 : 'auto',
   };
 
-  const activeData = active?.data?.current as any;
-  const isOver = over?.id === task.id && active?.id !== task.id;
-  const showIndicator = isOver && activeData?.isPriority === task.isPriority;
+  // Linha azul de destino: vem do task-board (calculada pelo ponteiro, a mesma usada ao soltar).
+  const alvo = useAlvoArrasto();
+  const linha = !isDraggingOverlay && alvo?.overId === task.id ? (alvo.depois ? "depois" : "antes") : null;
 
   const handleDelete = async () => {
     if (!firestore) return;
@@ -377,12 +376,22 @@ export default function TaskCard({ task, onStatusChange, onStartEdit, onSepararP
     <div 
       ref={setNodeRef} 
       style={style} 
-      className={cn("select-none transition-all duration-200", showIndicator && "pt-2 border-t-4 border-t-primary rounded-t-sm")}
+      className="select-none transition-all duration-200 relative"
     >
+      {/* Linha no meio do vão entre cards (mb-3 + space-y-2 = 20px), sem alterar o layout:
+          se a linha empurrasse o card, os retângulos mudariam no meio do arrasto. */}
+      {linha && (
+        <div
+          className={cn(
+            "absolute left-0 right-0 h-1 rounded-full bg-primary z-20 pointer-events-none",
+            linha === "antes" ? "-top-3" : "bottom-0"
+          )}
+        />
+      )}
       <Card className={cn(
           "mb-3 transition-all duration-200 flex flex-col overflow-hidden relative group select-none data-[state=open]:bg-accent/10 data-[state=open]:shadow-lg",
           borderClass,
-          isDraggingOverlay && "shadow-2xl opacity-90 scale-105"
+          isDraggingOverlay && "shadow-2xl opacity-90"
       )}>
         <Accordion type="single" collapsible className="w-full">
           <AccordionItem value={task.id} className="border-b-0">
